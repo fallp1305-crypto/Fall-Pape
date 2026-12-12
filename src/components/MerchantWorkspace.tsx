@@ -12,7 +12,7 @@ import {
   type UserProfile,
 } from '../types';
 import { formatMoney } from '../i18n';
-import { safeJson } from '../utils/api';
+import { apiFetch, safeJson } from '../utils/api';
 import { MediaFallback } from './MediaFallback';
 
 interface MerchantWorkspaceProps {
@@ -136,7 +136,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
     try {
       const endpoint = activeShop ? `/api/shops/${activeShop.id}` : '/api/shops';
       const method = activeShop ? 'PATCH' : 'POST';
-      const resp = await fetch(endpoint, {
+      const resp = await apiFetch(endpoint, {
         method,
         headers: {
           'Content-Type': 'application/json',
@@ -175,7 +175,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
     try {
       const endpoint = editingProductId ? `/api/products/${editingProductId}` : '/api/products';
       const method = editingProductId ? 'PATCH' : 'POST';
-      const resp = await fetch(endpoint, {
+      const resp = await apiFetch(endpoint, {
         method,
         headers: {
           'Content-Type': 'application/json',
@@ -217,7 +217,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
 
   const handleDeleteProduct = async (id: string) => {
     try {
-      await fetch(`/api/products/${id}`, {
+      await apiFetch(`/api/products/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${authToken}` },
       });
@@ -229,7 +229,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
 
   const handleOrderStatus = async (orderId: string, status: OrderStatus) => {
     try {
-      await fetch(`/api/orders/${orderId}/status`, {
+      await apiFetch(`/api/orders/${orderId}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -246,7 +246,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
   const handleToggleSponsored = async () => {
     if (!activeShop) return;
     try {
-      await fetch(`/api/shops/${activeShop.id}`, {
+      await apiFetch(`/api/shops/${activeShop.id}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -263,7 +263,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
   const handleCreatePromo = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const resp = await fetch('/api/promos', {
+      const resp = await apiFetch('/api/promos', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -287,7 +287,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
 
   const handleReturnDecision = async (retId: string, status: 'approved' | 'refunded' | 'rejected') => {
     try {
-      await fetch(`/api/returns/${retId}`, {
+      await apiFetch(`/api/returns/${retId}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',

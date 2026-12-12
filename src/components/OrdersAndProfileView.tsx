@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Award, FileText, Printer, RotateCcw, User, X } from 'lucide-react';
 import type { Currency, Order, ReturnRequest, UserProfile } from '../types';
 import { formatMoney } from '../i18n';
-import { safeJson } from '../utils/api';
+import { apiFetch, safeJson } from '../utils/api';
 
 interface OrdersAndProfileViewProps {
   currentUser: UserProfile | null;
@@ -74,7 +74,7 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
     e.preventDefault();
     setSavedMsg('');
     try {
-      const resp = await fetch('/api/users/me', {
+      const resp = await apiFetch('/api/users/me', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -96,7 +96,7 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
     e.preventDefault();
     if (!returnOrder) return;
     try {
-      const resp = await fetch('/api/returns', {
+      const resp = await apiFetch('/api/returns', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

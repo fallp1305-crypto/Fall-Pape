@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, MapPin, ShieldCheck, Store, Truck, User } from 'lucide-react';
 import { BUSINESS_CATEGORIES, type Language, type Product, type Shop, type UserProfile, type UserRole } from '../types';
 import { persistProfileToFirestore, signInWithGoogle } from '../firebase';
-import { safeJson } from '../utils/api';
+import { apiFetch, safeJson } from '../utils/api';
 
 interface OnboardingFlowProps {
   language: Language;
@@ -94,7 +94,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       const resolvedFirst = firstName.trim() || displayParts[0] || 'Utilisateur';
       const resolvedLast = lastName.trim() || displayParts.slice(1).join(' ') || 'COM';
 
-      const resp = await fetch('/api/auth/sync-firebase', {
+      const resp = await apiFetch('/api/auth/sync-firebase', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -137,7 +137,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     setError('');
     setLoading(true);
     try {
-      const resp = await fetch('/api/auth/register', {
+      const resp = await apiFetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -173,7 +173,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     setError('');
     setLoading(true);
     try {
-      const resp = await fetch('/api/auth/login', {
+      const resp = await apiFetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: loginIdentifier, password: loginPassword }),
@@ -194,7 +194,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     setError('');
     setInfo('');
     try {
-      const resp = await fetch('/api/auth/forgot-password', {
+      const resp = await apiFetch('/api/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: resetIdentifier }),
@@ -212,7 +212,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     e.preventDefault();
     setError('');
     try {
-      const resp = await fetch('/api/auth/reset-password', {
+      const resp = await apiFetch('/api/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -241,7 +241,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     setLoading(true);
     try {
       if (role === 'merchant' || shopName.trim()) {
-        const shopResp = await fetch('/api/shops', {
+        const shopResp = await apiFetch('/api/shops', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -265,7 +265,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
         let createdProd: Product | undefined;
         if (prodName.trim()) {
-          const prodResp = await fetch('/api/products', {
+          const prodResp = await apiFetch('/api/products', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -291,7 +291,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       }
 
       if (activeToken) {
-        const uResp = await fetch('/api/users/me', {
+        const uResp = await apiFetch('/api/users/me', {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',

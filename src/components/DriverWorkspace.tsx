@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle2, MapPin, Navigation, PackageCheck, Truck } from 'lucide-react';
 import type { Currency, Order, UserProfile } from '../types';
 import { formatMoney } from '../i18n';
-import { safeJson } from '../utils/api';
+import { apiFetch, safeJson } from '../utils/api';
 
 interface DriverWorkspaceProps {
   currentUser: UserProfile | null;
@@ -56,7 +56,7 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
 
   const handleSwitchToDriver = async () => {
     try {
-      await fetch('/api/users/me', {
+      await apiFetch('/api/users/me', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -73,7 +73,7 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
   const handleClaimDelivery = async (orderId: string) => {
     setFeedback('');
     try {
-      const resp = await fetch(`/api/orders/${orderId}/status`, {
+      const resp = await apiFetch(`/api/orders/${orderId}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -97,7 +97,7 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
     setFeedback('');
     const enteredPin = pinInputs[order.id] || '';
     try {
-      const resp = await fetch(`/api/orders/${order.id}/status`, {
+      const resp = await apiFetch(`/api/orders/${order.id}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',

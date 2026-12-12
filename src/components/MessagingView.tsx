@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, ImagePlus, MessageSquare, Send, Tag, X } from 'lucide-react';
 import type { Conversation, Currency, Product, UserProfile } from '../types';
 import { formatMoney } from '../i18n';
+import { apiFetch } from '../utils/api';
 
 interface MessagingViewProps {
   currentUser: UserProfile | null;
@@ -102,7 +103,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
     try {
       const offerPrice = showOfferBox && offerPriceInput ? Number(offerPriceInput) : undefined;
       const targetProdId = selectedOfferProdId || negotiateProduct?.id || shopNegotiableProducts[0]?.id;
-      const resp = await fetch(`/api/conversations/${activeConv.id}/messages`, {
+      const resp = await apiFetch(`/api/conversations/${activeConv.id}/messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -130,7 +131,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
   const handleOfferDecision = async (msgId: string, status: 'accepted' | 'rejected') => {
     if (!activeConv) return;
     try {
-      await fetch(`/api/conversations/${activeConv.id}/offers/${msgId}`, {
+      await apiFetch(`/api/conversations/${activeConv.id}/offers/${msgId}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',

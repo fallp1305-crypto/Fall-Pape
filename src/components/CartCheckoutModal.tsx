@@ -11,7 +11,7 @@ import type {
   UserProfile,
 } from '../types';
 import { computeDistanceKm, formatMoney } from '../i18n';
-import { safeJson } from '../utils/api';
+import { apiFetch, safeJson } from '../utils/api';
 
 export interface CartEntry {
   product: Product;
@@ -121,7 +121,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     setError('');
     setSubmitting(true);
     try {
-      const resp = await fetch('/api/orders', {
+      const resp = await apiFetch('/api/orders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

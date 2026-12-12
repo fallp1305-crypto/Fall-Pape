@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Ban, CheckCircle, ShieldAlert, Store, Users } from 'lucide-react';
 import type { BusinessCategory, Currency, Order, ReportItem, Shop, UserProfile } from '../types';
 import { formatMoney } from '../i18n';
-import { safeJson } from '../utils/api';
+import { apiFetch, safeJson } from '../utils/api';
 
 interface AdminDashboardProps {
   currentUser: UserProfile | null;
@@ -39,7 +39,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const loadAdmin = async () => {
     if (!authToken) return;
     try {
-      const resp = await fetch('/api/admin/overview', {
+      const resp = await apiFetch('/api/admin/overview', {
         headers: { Authorization: `Bearer ${authToken}` },
       });
       const json = await safeJson<AdminOverview & { error?: string }>(resp);
@@ -76,7 +76,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const toggleUserStatus = async (user: UserProfile) => {
     try {
-      await fetch(`/api/admin/users/${user.uid}`, {
+      await apiFetch(`/api/admin/users/${user.uid}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -92,7 +92,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const updateShop = async (shop: Shop, patch: Partial<Shop>) => {
     try {
-      await fetch(`/api/admin/shops/${shop.id}`, {
+      await apiFetch(`/api/admin/shops/${shop.id}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -109,7 +109,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const resolveReport = async (repId: string, status: 'resolved' | 'dismissed') => {
     try {
-      await fetch(`/api/admin/reports/${repId}`, {
+      await apiFetch(`/api/admin/reports/${repId}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -127,7 +127,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     e.preventDefault();
     if (!newCatFr.trim()) return;
     try {
-      await fetch('/api/admin/categories', {
+      await apiFetch('/api/admin/categories', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

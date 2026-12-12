@@ -22,7 +22,7 @@ import {
   type UserProfile,
 } from '../types';
 import { computeDistanceKm, formatMoney, TRANSLATIONS } from '../i18n';
-import { safeJson } from '../utils/api';
+import { apiFetch, safeJson } from '../utils/api';
 import { MediaFallback } from './MediaFallback';
 
 interface MarketplaceViewProps {
@@ -158,7 +158,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       return;
     }
     try {
-      const resp = await fetch('/api/reviews', {
+      const resp = await apiFetch('/api/reviews', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -184,7 +184,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     e.preventDefault();
     if (!reportTarget || !authToken) return;
     try {
-      await fetch('/api/reports', {
+      await apiFetch('/api/reports', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

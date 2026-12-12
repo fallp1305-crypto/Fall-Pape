@@ -23,7 +23,7 @@ import {
   STATIC_FALLBACK_PROMOS,
   STATIC_FALLBACK_SHOPS,
 } from './staticFallback';
-import { safeJson } from './utils/api';
+import { apiFetch, safeJson } from './utils/api';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OnboardingFlow } from './components/OnboardingFlow';
 import { MarketplaceView } from './components/MarketplaceView';
@@ -88,7 +88,7 @@ export default function App() {
   const fetchMarketplace = useCallback(async (tokenOverride?: string) => {
     const activeTok = tokenOverride !== undefined ? tokenOverride : authToken;
     try {
-      const resp = await fetch('/api/marketplace', {
+      const resp = await apiFetch('/api/marketplace', {
         headers: activeTok ? { Authorization: `Bearer ${activeTok}` } : {},
       });
       const contentType = resp.headers.get('content-type') || '';
@@ -96,7 +96,7 @@ export default function App() {
         throw new Error('Static hosting fallback');
       }
       const data = await resp.json();
-      setBackendAvailable(true);
+      setBackendAvailable(resp.headers.get('X-Static-Fallback') !== '1');
       setCategories(data.categories || []);
       setShops(data.shops || []);
       setProducts(data.products || []);
@@ -127,7 +127,7 @@ export default function App() {
       if (fbUser && !authToken) {
         const parts = (fbUser.displayName || '').trim().split(/\s+/);
         try {
-          const resp = await fetch('/api/auth/sync-firebase', {
+          const resp = await apiFetch('/api/auth/sync-firebase', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -242,7 +242,7 @@ export default function App() {
       return;
     }
     try {
-      const resp = await fetch('/api/conversations', {
+      const resp = await apiFetch('/api/conversations', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -362,7 +362,7 @@ export default function App() {
                             onClick={async () => {
                               if (!n.read && authToken) {
                                 try {
-                                  await fetch(`/api/notifications/${n.id}/read`, {
+                                  await apiFetch(`/api/notifications/${n.id}/read`, {
                                     method: 'PATCH',
                                     headers: { Authorization: `Bearer ${authToken}` },
                                   });
