@@ -261,6 +261,7 @@ export async function handleLocalApi(input: string, init?: RequestInit): Promise
       : [];
 
     return jsonResponse({
+      ...(authUser || init?.headers ? { sessionValid: Boolean(authUser) } : {}),
       categories: store.categories,
       shops: activeShops,
       products: activeProducts,
@@ -528,6 +529,7 @@ export async function handleLocalApi(input: string, init?: RequestInit): Promise
         ...(body.price !== undefined ? { price: Number(body.price) } : {}),
         ...(body.promoPrice !== undefined ? { promoPrice: Number(body.promoPrice) > 0 ? Number(body.promoPrice) : undefined } : {}),
         ...(body.wholesalePrice !== undefined ? { wholesalePrice: Number(body.wholesalePrice) > 0 ? Number(body.wholesalePrice) : undefined } : {}),
+        ...(body.wholesaleMinQty !== undefined ? { wholesaleMinQty: Math.max(1, Number(body.wholesaleMinQty) || 5) } : {}),
         ...(body.stock !== undefined ? { stock: Number(body.stock) } : {}),
         ...(body.imageUrl ? { imageUrl: String(body.imageUrl) } : {}),
         ...(typeof body.videoUrl === 'string' ? { videoUrl: body.videoUrl || undefined } : {}),

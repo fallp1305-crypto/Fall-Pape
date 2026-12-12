@@ -582,6 +582,13 @@ function cleanStr(val: unknown, maxLen: number): string {
   return val.trim().slice(0, maxLen);
 }
 
+function cleanMediaUrl(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  const limit = trimmed.startsWith('data:image/') ? 600_000 : 1024;
+  return trimmed.slice(0, limit);
+}
+
 function isSafeHttpOrAssetUrl(url: string): boolean {
   if (!url) return true;
   if (url.startsWith('/src/assets/') || url.startsWith('./src/assets/') || url.startsWith('data:image/')) return true;
@@ -596,7 +603,7 @@ function isSafeHttpOrAssetUrl(url: string): boolean {
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '6mb' }));
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
@@ -899,6 +906,7 @@ async function startServer() {
 
   // Marketplace Bootstrap
   app.get('/api/marketplace', (req, res) => {
+    const hasAuthHeader = Boolean(req.headers.authorization?.startsWith('Bearer '));
     const authUser = getAuthUser(req);
     const activeShops = Array.from(shops.values()).filter(
       (s) => s.status === 'active' || (authUser && (s.ownerId === authUser.uid || authUser.role === 'admin'))
@@ -934,6 +942,7 @@ async function startServer() {
       : [];
 
     res.json({
+      ...(hasAuthHeader ? { sessionValid: Boolean(authUser) } : {}),
       categories,
       shops: activeShops,
       products: activeProducts,
@@ -960,8 +969,8 @@ async function startServer() {
       res.status(400).json({ error: 'Nom de boutique et type de commerce requis.' });
       return;
     }
-    const logoUrl = cleanStr(req.body?.logoUrl, 512);
-    const bannerUrl = cleanStr(req.body?.bannerUrl, 512);
+    const logoUrl = cleanMediaUrl(req.body?.logoUrl);
+    const bannerUrl = cleanMediaUrl(req.body?.bannerUrl);
 
     const shop: Shop = {
       id: `shop_${crypto.randomBytes(6).toString('hex')}`,
@@ -1016,10 +1025,10 @@ async function startServer() {
     if (typeof req.body?.city === 'string' && req.body.city.trim()) shop.city = cleanStr(req.body.city, 80);
     if (typeof req.body?.address === 'string') shop.address = cleanStr(req.body.address, 240);
     if (typeof req.body?.logoUrl === 'string' && isSafeHttpOrAssetUrl(req.body.logoUrl)) {
-      shop.logoUrl = cleanStr(req.body.logoUrl, 512);
+      shop.logoUrl = cleanMediaUrl(req.body.logoUrl);
     }
     if (typeof req.body?.bannerUrl === 'string' && isSafeHttpOrAssetUrl(req.body.bannerUrl)) {
-      shop.bannerUrl = cleanStr(req.body.bannerUrl, 512);
+      shop.bannerUrl = cleanMediaUrl(req.body.bannerUrl);
     }
     if (typeof req.body?.isSponsored === 'boolean') shop.isSponsored = req.body.isSponsored;
     if (req.body?.salesMode === 'retail' || req.body?.salesMode === 'wholesale' || req.body?.salesMode === 'both') {
@@ -1055,8 +1064,8 @@ async function startServer() {
       res.status(400).json({ error: 'Nom, prix valide et stock requis.' });
       return;
     }
-    const imageUrl = cleanStr(req.body?.imageUrl, 512);
-    const videoUrl = cleanStr(req.body?.videoUrl, 512);
+    const imageUrl = cleanMediaUrl(req.body?.imageUrl);
+    const videoUrl = cleanStr(req.body?.videoUrl, 1024);
 
     const product: Product = {
       id: `prod_${crypto.randomBytes(6).toString('hex')}`,
@@ -1120,16 +1129,20 @@ async function startServer() {
       const wp = Number(req.body.wholesalePrice);
       product.wholesalePrice = Number.isFinite(wp) && wp > 0 ? wp : undefined;
     }
+    if (req.body?.wholesaleMinQty !== undefined) {
+      const wq = Number(req.body.wholesaleMinQty);
+      if (Number.isFinite(wq) && wq >= 1) product.wholesaleMinQty = Math.floor(wq);
+    }
     if (Number.isFinite(Number(req.body?.stock)) && Number(req.body.stock) >= 0) {
       product.stock = Math.floor(Number(req.body.stock));
     }
     if (typeof req.body?.negotiable === 'boolean') product.negotiable = req.body.negotiable;
     if (typeof req.body?.isDealOfDay === 'boolean') product.isDealOfDay = req.body.isDealOfDay;
     if (typeof req.body?.imageUrl === 'string' && isSafeHttpOrAssetUrl(req.body.imageUrl)) {
-      product.imageUrl = cleanStr(req.body.imageUrl, 512);
+      product.imageUrl = cleanMediaUrl(req.body.imageUrl);
     }
     if (typeof req.body?.videoUrl === 'string' && isSafeHttpOrAssetUrl(req.body.videoUrl)) {
-      product.videoUrl = cleanStr(req.body.videoUrl, 512);
+      product.videoUrl = cleanStr(req.body.videoUrl, 1024);
     }
     product.updatedAt = nowIso();
     products.set(product.id, product);

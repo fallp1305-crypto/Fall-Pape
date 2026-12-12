@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Award, FileText, Printer, RotateCcw, User, X } from 'lucide-react';
-import type { Currency, Order, ReturnRequest, UserProfile } from '../types';
+import { Award, Check, FileText, ImagePlus, Printer, RotateCcw, User, X } from 'lucide-react';
+import type { Currency, Order, OrderStatus, ReturnRequest, UserProfile } from '../types';
 import { formatMoney } from '../i18n';
 import { apiFetch, safeJson } from '../utils/api';
 
@@ -14,6 +14,14 @@ interface OrdersAndProfileViewProps {
   onUserUpdated: (user: UserProfile) => void;
   onRefreshMarketplace: () => void;
 }
+
+const ORDER_STEPS: { key: OrderStatus; label: string }[] = [
+  { key: 'pending', label: 'Reçue' },
+  { key: 'accepted', label: 'Acceptée' },
+  { key: 'ready_for_delivery', label: 'Prête' },
+  { key: 'in_transit', label: 'En route' },
+  { key: 'delivered', label: 'Livrée' },
+];
 
 export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
   currentUser,
@@ -49,6 +57,17 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
     }
   }, [currentUser?.uid]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setInvoiceOrder(null);
+        setReturnOrder(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   if (!currentUser || !authToken) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-12 text-center space-y-4">
@@ -60,7 +79,7 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
         <button
           type="button"
           onClick={onRequireAuth}
-          className="px-6 py-2.5 rounded-lg bg-[#0F766E] text-white text-sm font-semibold"
+          className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#0F766E] text-white text-sm font-semibold"
         >
           Se connecter / S’inscrire
         </button>
@@ -69,6 +88,16 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
   }
 
   const myOrders = orders.filter((o) => o.clientId === currentUser.uid);
+
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') setPhotoUrl(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,19 +149,19 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
       <div className="lg:col-span-4 space-y-5">
         <div className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-3">
-            {currentUser.photoUrl ? (
+            {photoUrl ? (
               <img
-                src={currentUser.photoUrl}
+                src={photoUrl}
                 alt={currentUser.firstName}
-                className="w-12 h-12 rounded-full object-cover"
+                className="w-14 h-14 rounded-full object-cover border border-stone-200 dark:border-stone-700"
               />
             ) : (
-              <div className="w-12 h-12 rounded-full bg-stone-100 dark:bg-stone-800 flex items-center justify-center">
-                <User className="w-5 h-5 text-stone-500" />
+              <div className="w-14 h-14 rounded-full bg-stone-100 dark:bg-stone-800 flex items-center justify-center">
+                <User className="w-6 h-6 text-stone-500" />
               </div>
             )}
-            <div>
-              <h2 className="text-base font-bold">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold truncate">
                 {currentUser.firstName} {currentUser.lastName}
               </h2>
               <p className="text-xs text-stone-500">
@@ -156,48 +185,57 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
                 placeholder="Prénom"
-                className="min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs"
+                className="min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
               />
               <input
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
                 placeholder="Nom"
-                className="min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs"
+                className="min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
               />
             </div>
             <input
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="Téléphone"
-              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs"
+              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
             />
             <input
               value={address}
               onChange={(e) => setAddress(e.target.value)}
               placeholder="Adresse"
-              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs"
+              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
             />
             <input
               value={city}
               onChange={(e) => setCity(e.target.value)}
               placeholder="Ville"
-              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs"
+              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
             />
-            <input
-              value={photoUrl}
-              onChange={(e) => setPhotoUrl(e.target.value)}
-              placeholder="URL Photo de profil"
-              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs"
-            />
-            <button type="submit" className="w-full min-h-[44px] py-2 rounded-lg bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-xs font-semibold">
+            <div className="flex gap-2">
+              <input
+                value={photoUrl}
+                onChange={(e) => setPhotoUrl(e.target.value)}
+                placeholder="URL Photo de profil"
+                className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
+              />
+              <label
+                title="Choisir depuis votre appareil"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 cursor-pointer shrink-0"
+              >
+                <ImagePlus className="w-4 h-4 text-[#0F766E]" />
+                <input type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
+              </label>
+            </div>
+            <button type="submit" className="w-full min-h-[44px] py-2 rounded-xl bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-xs font-semibold">
               Mettre à jour le profil
             </button>
-            {savedMsg && <p className="text-xs text-[#0F766E]">{savedMsg}</p>}
+            {savedMsg && <p className="text-xs text-[#0F766E] dark:text-teal-400">{savedMsg}</p>}
           </form>
         </div>
       </div>
 
-      {/* Right: Orders, Tracking, Invoices, Returns */}
+      {/* Right: Orders, Tracking Stepper, Invoices, Returns */}
       <div className="lg:col-span-8 space-y-5">
         <h2 className="text-xl font-bold">Mes Commandes & Suivi ({myOrders.length})</h2>
         {myOrders.length === 0 ? (
@@ -208,26 +246,51 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
           <div className="space-y-4">
             {myOrders.map((ord) => {
               const existingReturn = returns.find((r) => r.orderId === ord.id);
+              const isTerminalNegative = ord.status === 'rejected' || ord.status === 'cancelled';
+              const stepIdx = ORDER_STEPS.findIndex((s) => s.key === ord.status);
+
               return (
                 <div
                   key={ord.id}
-                  className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-3"
+                  className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-2xl p-5 space-y-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="font-mono font-bold text-sm">{ord.invoiceNumber}</span>
                       <span className="text-xs text-stone-500 ml-2">· {ord.shopName}</span>
                     </div>
-                    <span className="text-xs font-semibold text-[#0F766E] dark:text-teal-400">
-                      Statut : {ord.status.replace(/_/g, ' ')}
+                    <span className={`text-xs font-semibold ${isTerminalNegative ? 'text-red-600' : 'text-[#0F766E] dark:text-teal-400'}`}>
+                      {isTerminalNegative ? 'Annulée / Refusée' : ORDER_STEPS[stepIdx]?.label || ord.status}
                     </span>
                   </div>
+
+                  {/* Order Tracking Progress */}
+                  {!isTerminalNegative && (
+                    <div className="grid grid-cols-5 gap-1.5 pt-1">
+                      {ORDER_STEPS.map((st, idx) => {
+                        const completed = stepIdx >= idx;
+                        return (
+                          <div key={st.key} className="space-y-1">
+                            <div
+                              className={`h-1.5 rounded-full transition-colors ${
+                                completed ? 'bg-[#0F766E]' : 'bg-stone-200 dark:bg-stone-800'
+                              }`}
+                            />
+                            <p className={`text-[10px] truncate flex items-center gap-0.5 ${completed ? 'text-stone-800 dark:text-stone-200 font-semibold' : 'text-stone-400'}`}>
+                              {completed && <Check className="w-2.5 h-2.5 text-[#0F766E] shrink-0" />}
+                              <span className="truncate">{st.label}</span>
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   <p className="text-xs text-stone-600 dark:text-stone-400">
                     {ord.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}
                   </p>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-100 dark:border-stone-800 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-stone-100 dark:border-stone-800 text-xs">
                     <div className="space-y-0.5">
                       <p className="font-mono font-bold tabular-nums">
                         Total : {formatMoney(ord.totalAmount, currency)} ({ord.paymentMethod})
@@ -240,7 +303,7 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setInvoiceOrder(ord)}
-                        className="min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 font-medium inline-flex items-center gap-1.5"
+                        className="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl border border-stone-200 dark:border-stone-700 font-medium inline-flex items-center gap-1.5 hover:bg-stone-50 dark:hover:bg-stone-800"
                       >
                         <Printer className="w-3.5 h-3.5" />
                         <span>Facture</span>
@@ -249,7 +312,7 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setReturnOrder(ord)}
-                          className="min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg border border-amber-300 text-amber-700 dark:text-amber-400 font-medium inline-flex items-center gap-1.5"
+                          className="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl border border-amber-300 text-amber-700 dark:text-amber-400 font-medium inline-flex items-center gap-1.5"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                           <span>Retour / Remboursement</span>
@@ -271,14 +334,26 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
 
       {/* Invoice Modal */}
       {invoiceOrder && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-t-3xl sm:rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4">
+        <div
+          onClick={() => setInvoiceOrder(null)}
+          className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-ui-enter bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-t-3xl sm:rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4"
+          >
+            <div className="w-10 h-1 bg-stone-300 dark:bg-stone-700 rounded-full mx-auto sm:hidden" />
             <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-3">
               <div>
                 <h3 className="text-base font-bold">COM.COMMERCE — Facture officielle</h3>
                 <p className="text-xs font-mono text-stone-500">{invoiceOrder.invoiceNumber}</p>
               </div>
-              <button type="button" onClick={() => setInvoiceOrder(null)} aria-label="Fermer la facture" className="no-print min-w-[44px] min-h-[44px] flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setInvoiceOrder(null)}
+                aria-label="Fermer la facture"
+                className="no-print min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-stone-100 dark:hover:bg-stone-800"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -307,7 +382,7 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
             <button
               type="button"
               onClick={() => window.print()}
-              className="no-print w-full min-h-[44px] py-2.5 rounded-lg bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-xs font-semibold"
+              className="no-print w-full min-h-[44px] py-2.5 rounded-xl bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-xs font-semibold"
             >
               Imprimer / Enregistrer en PDF
             </button>
@@ -317,10 +392,14 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
 
       {/* Return Modal */}
       {returnOrder && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div
+          onClick={() => setReturnOrder(null)}
+          className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSubmitReturn}
-            className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-t-3xl sm:rounded-xl max-w-md w-full p-5 space-y-4"
+            className="animate-ui-enter bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-t-3xl sm:rounded-2xl max-w-md w-full p-5 space-y-4"
           >
             <h4 className="text-base font-bold">Demande de retour · {returnOrder.invoiceNumber}</h4>
             <textarea
@@ -329,17 +408,17 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
               value={returnReason}
               onChange={(e) => setReturnReason(e.target.value)}
               placeholder="Indiquez la raison du retour ou de la demande de remboursement..."
-              className="w-full px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs"
+              className="w-full px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setReturnOrder(null)}
-                className="min-h-[44px] px-4 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs"
+                className="min-h-[44px] px-4 py-1.5 rounded-xl border border-stone-200 dark:border-stone-700 text-xs"
               >
                 Annuler
               </button>
-              <button type="submit" className="min-h-[44px] px-4 py-1.5 rounded-lg bg-[#0F766E] text-white text-xs font-semibold">
+              <button type="submit" className="min-h-[44px] px-4 py-1.5 rounded-xl bg-[#0F766E] text-white text-xs font-semibold">
                 Soumettre la demande
               </button>
             </div>

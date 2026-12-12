@@ -1,11 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  Check,
+  CheckCircle2,
+  Copy,
   Flag,
   Heart,
   MapPin,
   MessageSquare,
+  Minus,
   Play,
+  Plus,
+  RotateCcw,
   Search,
   ShoppingBag,
   Star,
@@ -36,12 +42,19 @@ interface MarketplaceViewProps {
   compareIds: string[];
   currentUser: UserProfile | null;
   authToken: string;
+  externalSearch?: string;
+  onExternalSearchChange?: (val: string) => void;
+  externalSalesFilter?: 'all' | 'wholesale' | 'deals' | 'favorites';
+  onExternalSalesFilterChange?: (val: 'all' | 'wholesale' | 'deals' | 'favorites') => void;
+  externalShopId?: string | null;
+  onExternalShopIdChange?: (val: string | null) => void;
   onToggleFavorite: (productId: string) => void;
   onToggleCompare: (productId: string) => void;
   onAddToCart: (product: Product, qty: number, isWholesale: boolean) => void;
   onContactMerchant: (shop: Shop, product?: Product) => void;
-  onOpenMerchantOnboarding: () => void;
+  onOpenMerchantOnboarding?: () => void;
   onReviewAdded: (review: Review) => void;
+  onNotify?: (message: string) => void;
 }
 
 export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
@@ -55,25 +68,52 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   compareIds,
   currentUser,
   authToken,
+  externalSearch,
+  onExternalSearchChange,
+  externalSalesFilter,
+  onExternalSalesFilterChange,
+  externalShopId,
+  onExternalShopIdChange,
   onToggleFavorite,
   onToggleCompare,
   onAddToCart,
   onContactMerchant,
-  onOpenMerchantOnboarding,
   onReviewAdded,
+  onNotify,
 }) => {
   const t = TRANSLATIONS[language];
-  const [search, setSearch] = useState('');
+  const [internalSearch, setInternalSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [salesFilter, setSalesFilter] = useState<'all' | 'retail' | 'wholesale' | 'deals' | 'favorites'>('all');
+  const [internalSalesFilter, setInternalSalesFilter] = useState<'all' | 'wholesale' | 'deals' | 'favorites'>('all');
+  const [sortBy, setSortBy] = useState<'popular' | 'price_asc' | 'price_desc' | 'rating' | 'distance'>('popular');
   const [nearMeOnly, setNearMeOnly] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>({
     lat: currentUser?.lat || 14.7167,
     lng: currentUser?.lng || -17.4677,
   });
-  const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
+  const [internalShopId, setInternalShopId] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [pdpQty, setPdpQty] = useState(1);
+  const [addedFeedbackId, setAddedFeedbackId] = useState<string | null>(null);
   const [compareModalOpen, setCompareModalOpen] = useState(false);
+
+  const search = externalSearch !== undefined ? externalSearch : internalSearch;
+  const setSearch = (val: string) => {
+    setInternalSearch(val);
+    onExternalSearchChange?.(val);
+  };
+
+  const salesFilter = externalSalesFilter !== undefined ? externalSalesFilter : internalSalesFilter;
+  const setSalesFilter = (val: 'all' | 'wholesale' | 'deals' | 'favorites') => {
+    setInternalSalesFilter(val);
+    onExternalSalesFilterChange?.(val);
+  };
+
+  const selectedShopId = externalShopId !== undefined ? externalShopId : internalShopId;
+  const setSelectedShopId = (val: string | null) => {
+    setInternalShopId(val);
+    onExternalShopIdChange?.(val);
+  };
 
   // Review form state
   const [reviewRating, setReviewRating] = useState(5);
@@ -83,6 +123,23 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   // Report modal state
   const [reportTarget, setReportTarget] = useState<{ id: string; name: string; type: 'shop' | 'product' } | null>(null);
   const [reportReason, setReportReason] = useState('');
+
+  useEffect(() => {
+    setPdpQty(1);
+    setReviewStatus('');
+  }, [selectedProduct?.id]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedProduct(null);
+        setCompareModalOpen(false);
+        setReportTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const shopMap = useMemo(() => {
     const map = new Map<string, Shop>();
@@ -96,11 +153,41 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         (pos) => {
           setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
           setNearMeOnly(true);
+          setSortBy('distance');
         },
-        () => setNearMeOnly((prev) => !prev)
+        () => {
+          setNearMeOnly((prev) => !prev);
+          setSortBy('distance');
+        }
       );
     } else {
       setNearMeOnly((prev) => !prev);
+    }
+  };
+
+  const handleResetFilters = () => {
+    setSearch('');
+    setSelectedCategory('all');
+    setSelectedShopId(null);
+    setSalesFilter('all');
+    setNearMeOnly(false);
+    setSortBy('popular');
+  };
+
+  const handleQuickAdd = (product: Product, qty: number, isWholesale: boolean) => {
+    onAddToCart(product, qty, isWholesale);
+    setAddedFeedbackId(product.id);
+    window.setTimeout(() => {
+      setAddedFeedbackId((prev) => (prev === product.id ? null : prev));
+    }, 1100);
+  };
+
+  const handleCopyPromo = async () => {
+    try {
+      await navigator.clipboard.writeText('TERANGA15');
+      onNotify?.('Code promo TERANGA15 (-15%) copié !');
+    } catch {
+      onNotify?.('Utilisez le code TERANGA15 dans votre panier (-15%).');
     }
   };
 
@@ -129,21 +216,38 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         return true;
       })
       .sort((a, b) => {
-        if (nearMeOnly) {
+        if (sortBy === 'distance' || nearMeOnly) {
           const sa = shopMap.get(a.shopId);
           const sb = shopMap.get(b.shopId);
           const da = sa ? computeDistanceKm(userCoords.lat, userCoords.lng, sa.lat, sa.lng) : 999;
           const db = sb ? computeDistanceKm(userCoords.lat, userCoords.lng, sb.lat, sb.lng) : 999;
-          return da - db;
+          if (da !== db) return da - db;
         }
+        const pa = a.promoPrice && a.promoPrice < a.price ? a.promoPrice : a.price;
+        const pb = b.promoPrice && b.promoPrice < b.price ? b.promoPrice : b.price;
+        if (sortBy === 'price_asc') return pa - pb;
+        if (sortBy === 'price_desc') return pb - pa;
+        if (sortBy === 'rating') return b.rating - a.rating;
         return b.salesCount - a.salesCount;
       });
-  }, [products, shopMap, selectedShopId, selectedCategory, salesFilter, nearMeOnly, userCoords, search, favorites]);
+  }, [products, shopMap, selectedShopId, selectedCategory, salesFilter, sortBy, nearMeOnly, userCoords, search, favorites]);
 
   const compareProducts = useMemo(
     () => products.filter((p) => compareIds.includes(p.id)),
     [products, compareIds]
   );
+
+  const relatedProducts = useMemo(() => {
+    if (!selectedProduct) return [];
+    return products
+      .filter((p) => p.id !== selectedProduct.id)
+      .sort((a, b) => {
+        const aSame = a.category === selectedProduct.category || a.shopId === selectedProduct.shopId ? 1 : 0;
+        const bSame = b.category === selectedProduct.category || b.shopId === selectedProduct.shopId ? 1 : 0;
+        return bSame - aSame || b.salesCount - a.salesCount;
+      })
+      .slice(0, 8);
+  }, [products, selectedProduct]);
 
   const catLabel = (catId: string) => {
     const found = categories.find((c) => c.id === catId);
@@ -182,7 +286,10 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
   const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reportTarget || !authToken) return;
+    if (!reportTarget || !authToken) {
+      onNotify?.('Connectez-vous pour envoyer un signalement.');
+      return;
+    }
     try {
       await apiFetch('/api/reports', {
         method: 'POST',
@@ -197,6 +304,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           reason: reportReason,
         }),
       });
+      onNotify?.('Signalement transmis à la modération.');
     } catch {
       // Ignore network error
     }
@@ -204,115 +312,141 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     setReportReason('');
   };
 
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    selectedCategory !== 'all' ||
+    Boolean(selectedShopId) ||
+    salesFilter !== 'all' ||
+    nearMeOnly;
+
+  const pdpShop = selectedProduct ? shopMap.get(selectedProduct.shopId) : undefined;
+  const pdpIsWholesale = Boolean(
+    selectedProduct?.wholesalePrice &&
+      selectedProduct?.wholesaleMinQty &&
+      pdpQty >= selectedProduct.wholesaleMinQty
+  );
+  const pdpUnitPrice = selectedProduct
+    ? pdpIsWholesale && selectedProduct.wholesalePrice
+      ? selectedProduct.wholesalePrice
+      : selectedProduct.promoPrice && selectedProduct.promoPrice < selectedProduct.price
+      ? selectedProduct.promoPrice
+      : selectedProduct.price
+    : 0;
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-12">
-      {/* 1. Storefront Hero */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-6 flex flex-col justify-between bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-2xl p-6 sm:p-10">
-          <div className="space-y-4">
-            <p className="text-xs font-semibold tracking-wide text-[#0F766E] dark:text-teal-400">
-              {t.heroKicker} · Dakar · Afrique de l’Ouest · International
-            </p>
-            <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-stone-900 dark:text-stone-100 leading-[1.15] [text-wrap:balance]">
-              {t.heroTitle}
-            </h1>
-            <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 leading-relaxed max-w-xl">
-              {t.heroSubtitle}
-            </p>
-          </div>
-
-          <div className="pt-8 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
-              <a
-                href="#catalogue-section"
-                className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#0D655E] transition-colors inline-flex items-center justify-center whitespace-nowrap shrink-0"
-              >
-                {t.ctaExplore}
-              </a>
-              <button
-                type="button"
-                onClick={onOpenMerchantOnboarding}
-                className="min-h-[44px] px-5 py-2.5 rounded-lg border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-sm font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors inline-flex items-center justify-center whitespace-nowrap shrink-0"
-              >
-                {t.ctaOpenShop}
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-500 dark:text-stone-400">
-              <span>Wave · Orange Money · Free Money · Carte · À la livraison</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="lg:col-span-6 rounded-2xl overflow-hidden border border-stone-200 dark:border-stone-800 min-h-[260px] lg:min-h-[380px] relative">
-          <img
-            src="./src/assets/images/hero_marketplace_showcase_1797006195270.jpg"
-            alt="COM.COMMERCE Marketplace"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover lg:absolute lg:inset-0"
+    <div className="max-w-[1600px] mx-auto px-4 sm:px-6 pb-10 space-y-6">
+      {/* Sticky YouTube Category & Filter Chips Bar */}
+      <div
+        id="catalogue-section"
+        className="sticky top-14 z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-white/95 dark:bg-[#0F0F0F]/95 backdrop-blur-md border-b border-neutral-200/70 dark:border-neutral-800/70 space-y-2.5"
+      >
+        {/* Mobile-only Search Bar */}
+        <div className="relative sm:hidden">
+          <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t.searchPlaceholder}
+            className="w-full min-h-[42px] pl-10 pr-4 py-2 rounded-full border border-neutral-300 dark:border-neutral-700 bg-[#F8F8F8] dark:bg-[#121212] text-base text-[#0F0F0F] dark:text-[#F1F1F1] focus:outline-none focus:border-[#065FD4]"
           />
-          <div className="absolute inset-x-0 bottom-0 p-5 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white">
-            <p className="text-xs font-medium text-stone-200">
-              Offre du jour · Code promo actif : <span className="font-mono font-semibold">TERANGA15</span> (-15%)
-            </p>
-          </div>
         </div>
-      </section>
 
-      {/* 2. Search, Geolocation & Category Filter Bar */}
-      <section id="catalogue-section" className="space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="relative flex-1 max-w-2xl">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t.searchPlaceholder}
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#141921] text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
-            />
+        <div className="flex items-center justify-between gap-3">
+          {/* Horizontal Category Chips */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 flex-1">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory('all');
+                setSelectedShopId(null);
+                setSalesFilter('all');
+              }}
+              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                selectedCategory === 'all' && !selectedShopId && salesFilter === 'all'
+                  ? 'bg-[#0F0F0F] text-white dark:bg-white dark:text-[#0F0F0F]'
+                  : 'bg-[#F2F2F2] text-[#0F0F0F] hover:bg-[#E5E5E5] dark:bg-[#272727] dark:text-[#F1F1F1] dark:hover:bg-[#3F3F3F]'
+              }`}
+            >
+              Tous
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSalesFilter(salesFilter === 'deals' ? 'all' : 'deals')}
+              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                salesFilter === 'deals'
+                  ? 'bg-[#FF0000] text-white'
+                  : 'bg-[#F2F2F2] text-[#0F0F0F] hover:bg-[#E5E5E5] dark:bg-[#272727] dark:text-[#F1F1F1] dark:hover:bg-[#3F3F3F]'
+              }`}
+            >
+              {t.dealOfDay}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSalesFilter(salesFilter === 'wholesale' ? 'all' : 'wholesale')}
+              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                salesFilter === 'wholesale'
+                  ? 'bg-[#0F0F0F] text-white dark:bg-white dark:text-[#0F0F0F]'
+                  : 'bg-[#F2F2F2] text-[#0F0F0F] hover:bg-[#E5E5E5] dark:bg-[#272727] dark:text-[#F1F1F1] dark:hover:bg-[#3F3F3F]'
+              }`}
+            >
+              {t.wholesaleLabel}
+            </button>
+
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  setSelectedCategory(selectedCategory === cat.id ? 'all' : cat.id);
+                  setSelectedShopId(null);
+                }}
+                className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  selectedCategory === cat.id
+                    ? 'bg-[#0F0F0F] text-white dark:bg-white dark:text-[#0F0F0F]'
+                    : 'bg-[#F2F2F2] text-[#0F0F0F] hover:bg-[#E5E5E5] dark:bg-[#272727] dark:text-[#F1F1F1] dark:hover:bg-[#3F3F3F]'
+                }`}
+              >
+                {language === 'en' ? cat.labelEn : language === 'wo' ? cat.labelWo : cat.labelFr}
+              </button>
+            ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Right compact controls */}
+          <div className="hidden md:flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleEnableNearMe}
-              className={`px-3.5 py-2 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              className={`h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                 nearMeOnly
-                  ? 'border-[#0F766E] bg-[#0F766E] text-white'
-                  : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-[#141921] text-stone-700 dark:text-stone-300'
+                  ? 'bg-[#0F0F0F] text-white dark:bg-white dark:text-[#0F0F0F]'
+                  : 'bg-[#F2F2F2] text-[#0F0F0F] hover:bg-[#E5E5E5] dark:bg-[#272727] dark:text-[#F1F1F1] dark:hover:bg-[#3F3F3F]'
               }`}
             >
               <MapPin className="w-3.5 h-3.5" />
               <span>{t.nearMe}</span>
             </button>
 
-            <div className="flex items-center gap-1 p-1 bg-stone-100 dark:bg-stone-800/80 rounded-lg">
-              {[
-                { id: 'all', label: 'Tout' },
-                { id: 'deals', label: t.dealOfDay },
-                { id: 'wholesale', label: t.wholesaleLabel },
-                { id: 'favorites', label: `Favoris (${favorites.length})` },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setSalesFilter(tab.id as typeof salesFilter)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    salesFilter === tab.id
-                      ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-sm'
-                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+            <select
+              aria-label="Trier les produits"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="h-8 px-2.5 rounded-lg bg-[#F2F2F2] dark:bg-[#272727] text-xs font-medium text-[#0F0F0F] dark:text-[#F1F1F1] border-0"
+            >
+              <option value="popular">Populaires</option>
+              <option value="price_asc">Prix croissant</option>
+              <option value="price_desc">Prix décroissant</option>
+              <option value="rating">Mieux notés</option>
+              <option value="distance">Plus proches</option>
+            </select>
 
             {compareIds.length > 0 && (
               <button
                 type="button"
                 onClick={() => setCompareModalOpen(true)}
-                className="px-3.5 py-2 rounded-lg bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                className="h-8 px-3 rounded-lg bg-[#065FD4] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <ArrowLeftRight className="w-3.5 h-3.5" />
                 <span>Comparer ({compareIds.length})</span>
@@ -320,203 +454,226 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             )}
           </div>
         </div>
+      </div>
 
-        {/* 14 Business Categories Horizontal Selector */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2">
+      {/* Slim Promo Strip */}
+      <section>
+        <div className="rounded-xl bg-[#F2F2F2] dark:bg-[#1F1F1F] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs font-medium text-[#0F0F0F] dark:text-[#F1F1F1]">
+            <span className="font-bold text-[#CC0000] dark:text-[#FF4E45] mr-1.5">Promo</span>
+            Code actif <span className="font-mono font-bold">TERANGA15</span> (-15% sur votre commande)
+          </p>
           <button
             type="button"
-            onClick={() => {
-              setSelectedCategory('all');
-              setSelectedShopId(null);
-            }}
-            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-              selectedCategory === 'all' && !selectedShopId
-                ? 'bg-[#0F766E] text-white'
-                : 'bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
-            }`}
+            onClick={handleCopyPromo}
+            className="px-3 py-1 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity whitespace-nowrap"
           >
-            {t.allCategories}
+            <Copy className="w-3 h-3" />
+            <span>Copier</span>
           </button>
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => {
-                setSelectedCategory(cat.id);
-                setSelectedShopId(null);
-              }}
-              className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                selectedCategory === cat.id
-                  ? 'bg-[#0F766E] text-white'
-                  : 'bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
-              }`}
-            >
-              {language === 'en' ? cat.labelEn : language === 'wo' ? cat.labelWo : cat.labelFr}
-            </button>
-          ))}
         </div>
+      </section>
 
-        {selectedShopId && (
-          <div className="flex items-center justify-between py-2 px-4 rounded-lg bg-stone-100 dark:bg-stone-800 text-xs">
-            <span>
-              Boutique sélectionnée : <strong>{shopMap.get(selectedShopId)?.name}</strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => setSelectedShopId(null)}
-              className="text-[#0F766E] dark:text-teal-400 font-semibold hover:underline"
-            >
-              Afficher toutes les boutiques
-            </button>
-          </div>
-        )}
+      {selectedShopId && (
+        <div className="flex items-center justify-between py-2.5 px-4 rounded-xl bg-[#F2F2F2] dark:bg-[#272727] text-xs">
+          <span>
+            Chaîne / Boutique : <strong>{shopMap.get(selectedShopId)?.name}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectedShopId(null)}
+            className="text-[#065FD4] dark:text-[#3EA6FF] font-semibold hover:underline"
+          >
+            Tout afficher
+          </button>
+        </div>
+      )}
 
-        {/* 3. Featured Product Grid */}
+      {/* YouTube 16:9 Video-Card Product Feed */}
+      <section>
         {filteredProducts.length === 0 ? (
-          <div className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-2xl p-10 text-center space-y-2">
-            <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+          <div className="rounded-2xl bg-[#F9F9F9] dark:bg-[#181818] border border-neutral-200 dark:border-neutral-800 p-12 text-center space-y-3">
+            <p className="text-base font-semibold text-[#0F0F0F] dark:text-[#F1F1F1]">
               Aucun produit trouvé pour ces critères
             </p>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
-              Modifiez votre recherche ou réinitialisez les filtres de catégorie et proximité.
+            <p className="text-xs text-[#606060] dark:text-[#AAAAAA]">
+              Modifiez votre recherche ou réinitialisez les filtres actifs.
             </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="min-h-[40px] px-4 py-2 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Réinitialiser les filtres</span>
+              </button>
+            )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-8">
             {filteredProducts.map((product) => {
               const shop = shopMap.get(product.shopId);
               const dist = shop ? computeDistanceKm(userCoords.lat, userCoords.lng, shop.lat, shop.lng) : null;
-              const effectivePrice =
-                product.promoPrice && product.promoPrice < product.price ? product.promoPrice : product.price;
+              const hasPromo = Boolean(product.promoPrice && product.promoPrice < product.price);
+              const effectivePrice = hasPromo && product.promoPrice ? product.promoPrice : product.price;
+              const promoPct =
+                hasPromo && product.promoPrice
+                  ? Math.round(((product.price - product.promoPrice) / product.price) * 100)
+                  : 0;
               const isFav = favorites.includes(product.id);
               const isCompared = compareIds.includes(product.id);
+              const justAdded = addedFeedbackId === product.id;
 
               return (
-                <article
-                  key={product.id}
-                  className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden flex flex-col transition-transform duration-150 hover:-translate-y-0.5"
-                >
+                <article key={product.id} className="group flex flex-col">
+                  {/* 16:9 YouTube Thumbnail */}
                   <div
                     onClick={() => setSelectedProduct(product)}
-                    className="aspect-[4/3] bg-stone-100 dark:bg-stone-900 relative cursor-pointer overflow-hidden"
+                    className="aspect-video rounded-xl bg-neutral-100 dark:bg-neutral-900 relative cursor-pointer overflow-hidden"
                   >
-                    <MediaFallback src={product.imageUrl} alt={product.name} label={product.name} />
-                    {product.videoUrl && (
-                      <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-1 rounded bg-black/70 text-white text-[11px] font-medium">
-                        <Play className="w-3 h-3" /> Vidéo
-                      </span>
-                    )}
+                    <MediaFallback
+                      src={product.imageUrl}
+                      alt={product.name}
+                      label={product.name}
+                      className="transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+
+                    {/* Bottom-right YouTube Timestamp-style Tag */}
+                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/80 text-white text-[11px] font-mono tabular-nums font-semibold">
+                      {product.videoUrl ? (
+                        <>
+                          <Play className="w-2.5 h-2.5 fill-current" />
+                          <span>Vidéo</span>
+                        </>
+                      ) : promoPct > 0 ? (
+                        <span>-{promoPct}%</span>
+                      ) : product.isDealOfDay ? (
+                        <span>Offre</span>
+                      ) : (
+                        <span>{formatMoney(effectivePrice, currency)}</span>
+                      )}
+                    </span>
+
                     <button
                       type="button"
-                      aria-label="Favori"
+                      aria-label={isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'}
                       onClick={(e) => {
                         e.stopPropagation();
                         onToggleFavorite(product.id);
                       }}
-                      className={`absolute top-2.5 right-2.5 w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
+                      className={`absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-90 ${
                         isFav
-                          ? 'bg-red-600 text-white'
-                          : 'bg-white/90 dark:bg-stone-900/90 text-stone-700 dark:text-stone-200'
+                          ? 'bg-[#FF0000] text-white opacity-100'
+                          : 'bg-black/60 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/80'
                       }`}
                     >
-                      <Heart className="w-4 h-4" fill={isFav ? 'currentColor' : 'none'} />
+                      <Heart className="w-3.5 h-3.5" fill={isFav ? 'currentColor' : 'none'} />
                     </button>
                   </div>
 
-                  <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400 truncate">
-                        <span>{catLabel(product.category)}</span>
-                        {shop && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedShopId(shop.id)}
-                              className="hover:text-[#0F766E] dark:hover:text-teal-400 truncate"
-                            >
-                              {shop.name}
-                            </button>
-                          </>
-                        )}
-                        {dist !== null && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">{dist} km</span>
-                          </>
-                        )}
-                      </div>
+                  {/* YouTube Channel Avatar + Title + Inline Metadata */}
+                  <div className="flex gap-3 mt-3">
+                    {shop ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedShopId(shop.id)}
+                        title={shop.name}
+                        className="w-9 h-9 rounded-full overflow-hidden bg-neutral-200 dark:bg-neutral-800 shrink-0"
+                      >
+                        <MediaFallback src={shop.logoUrl} alt={shop.name} label={shop.name} />
+                      </button>
+                    ) : (
+                      <div className="w-9 h-9 rounded-full bg-neutral-200 dark:bg-neutral-800 shrink-0" />
+                    )}
 
+                    <div className="min-w-0 flex-1 space-y-1">
                       <h3
                         onClick={() => setSelectedProduct(product)}
-                        className="text-base font-semibold text-stone-900 dark:text-stone-100 cursor-pointer hover:text-[#0F766E] dark:hover:text-teal-400 line-clamp-1"
+                        className="text-[15px] font-semibold leading-snug text-[#0F0F0F] dark:text-[#F1F1F1] cursor-pointer line-clamp-2 group-hover:text-[#CC0000] dark:group-hover:text-[#FF4E45] transition-colors"
                       >
                         {product.name}
                       </h3>
 
-                      <div className="flex items-baseline gap-2.5">
-                        <span className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100">
-                          {formatMoney(effectivePrice, currency)}
-                        </span>
-                        {product.promoPrice && product.promoPrice < product.price && (
-                          <span className="text-xs font-mono tabular-nums line-through text-stone-400">
-                            {formatMoney(product.price, currency)}
+                      <div className="text-[13px] text-[#606060] dark:text-[#AAAAAA] space-y-0.5">
+                        {shop && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedShopId(shop.id)}
+                            className="inline-flex items-center gap-1 hover:text-[#0F0F0F] dark:hover:text-white max-w-full"
+                          >
+                            <span className="truncate">{shop.name}</span>
+                            {shop.isVerified && (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-[#606060] dark:text-[#AAAAAA] shrink-0" />
+                            )}
+                          </button>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
+                          <span className="font-bold font-mono text-[#0F0F0F] dark:text-[#F1F1F1]">
+                            {formatMoney(effectivePrice, currency)}
                           </span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-stone-500 dark:text-stone-400">
-                        <span className="inline-flex items-center gap-1 tabular-nums">
-                          <Star className="w-3.5 h-3.5 text-amber-500" fill="currentColor" />
-                          {product.rating.toFixed(1)} ({product.reviewCount})
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">Stock : {product.stock}</span>
-                        {product.wholesalePrice && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-[#0F766E] dark:text-teal-400 font-medium tabular-nums">
-                              Gros {formatMoney(product.wholesalePrice, currency)} (≥{product.wholesaleMinQty})
+                          {hasPromo && (
+                            <span className="text-xs font-mono line-through text-neutral-400">
+                              {formatMoney(product.price, currency)}
                             </span>
-                          </>
-                        )}
+                          )}
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-0.5">
+                            <Star className="w-3 h-3 text-amber-500" fill="currentColor" />
+                            {product.rating.toFixed(1)}
+                          </span>
+                          {dist !== null && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{dist} km</span>
+                            </>
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="pt-3 border-t border-stone-100 dark:border-stone-800 flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={product.stock <= 0}
-                        onClick={() => onAddToCart(product, 1, false)}
-                        className="flex-1 min-h-[44px] py-2.5 px-3 rounded-lg bg-[#0F766E] text-white text-xs font-semibold hover:bg-[#0D655E] transition-colors inline-flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
-                      >
-                        <ShoppingBag className="w-3.5 h-3.5" />
-                        <span>{t.addToCart}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => onToggleCompare(product.id)}
-                        title={t.compare}
-                        className={`min-h-[44px] min-w-[44px] p-2 rounded-lg border text-xs inline-flex items-center justify-center transition-colors ${
-                          isCompared
-                            ? 'border-[#0F766E] bg-teal-50 dark:bg-teal-950/40 text-[#0F766E]'
-                            : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300'
-                        }`}
-                      >
-                        <ArrowLeftRight className="w-4 h-4" />
-                      </button>
-
-                      {shop && (
+                      {/* Quick Action Row */}
+                      <div className="pt-1.5 flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => onContactMerchant(shop, product)}
-                          title={product.negotiable ? t.negotiate : 'Contacter'}
-                          className="min-h-[44px] min-w-[44px] p-2 rounded-lg border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 inline-flex items-center justify-center transition-colors"
+                          disabled={product.stock <= 0}
+                          onClick={() => handleQuickAdd(product, 1, false)}
+                          className={`flex-1 min-h-[36px] py-1.5 px-3 rounded-full text-xs font-semibold transition-all inline-flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap active:scale-[0.98] ${
+                            justAdded
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] hover:opacity-90'
+                          }`}
                         >
-                          <MessageSquare className="w-4 h-4" />
+                          {justAdded ? <Check className="w-3.5 h-3.5" /> : <ShoppingBag className="w-3.5 h-3.5" />}
+                          <span>{justAdded ? 'Ajouté' : product.stock > 0 ? t.addToCart : 'Rupture'}</span>
                         </button>
-                      )}
+
+                        <button
+                          type="button"
+                          onClick={() => onToggleCompare(product.id)}
+                          title={t.compare}
+                          aria-label={t.compare}
+                          className={`min-h-[36px] min-w-[36px] p-1.5 rounded-full text-xs inline-flex items-center justify-center transition-colors ${
+                            isCompared
+                              ? 'bg-[#065FD4] text-white'
+                              : 'bg-[#F2F2F2] dark:bg-[#272727] text-[#0F0F0F] dark:text-[#F1F1F1] hover:bg-[#E5E5E5] dark:hover:bg-[#3F3F3F]'
+                          }`}
+                        >
+                          <ArrowLeftRight className="w-3.5 h-3.5" />
+                        </button>
+
+                        {shop && (
+                          <button
+                            type="button"
+                            onClick={() => onContactMerchant(shop, product)}
+                            title={product.negotiable ? t.negotiate : 'Contacter'}
+                            aria-label={product.negotiable ? t.negotiate : 'Contacter'}
+                            className="min-h-[36px] min-w-[36px] p-1.5 rounded-full bg-[#F2F2F2] dark:bg-[#272727] text-[#0F0F0F] dark:text-[#F1F1F1] hover:bg-[#E5E5E5] dark:hover:bg-[#3F3F3F] inline-flex items-center justify-center transition-colors"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -526,48 +683,46 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         )}
       </section>
 
-      {/* 4. Verified & Sponsored Shops */}
-      <section className="space-y-5 pt-4 border-t border-stone-200 dark:border-stone-800">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-bold text-stone-900 dark:text-stone-100">{t.verifiedShops}</h2>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
-              Boutiques certifiées, grossistes et vendeurs sponsorisés près de chez vous
-            </p>
-          </div>
+      {/* Chaînes & Boutiques vérifiées */}
+      <section className="space-y-4 pt-6 border-t border-neutral-200 dark:border-neutral-800">
+        <div>
+          <h2 className="text-lg font-bold text-[#0F0F0F] dark:text-[#F1F1F1]">{t.verifiedShops}</h2>
+          <p className="text-xs text-[#606060] dark:text-[#AAAAAA]">
+            Boutiques certifiées, grossistes et chaînes locales
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {shops.map((shop) => {
             const dist = computeDistanceKm(userCoords.lat, userCoords.lng, shop.lat, shop.lng);
             return (
               <div
                 key={shop.id}
-                className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden flex flex-col justify-between"
+                className="bg-[#F9F9F9] dark:bg-[#181818] border border-neutral-200 dark:border-neutral-800 rounded-xl overflow-hidden flex flex-col justify-between transition-transform duration-150 hover:-translate-y-0.5"
               >
                 <div>
-                  <div className="aspect-[16/9] bg-stone-100 dark:bg-stone-900">
+                  <div className="aspect-video bg-neutral-200 dark:bg-neutral-900 relative">
                     <MediaFallback src={shop.bannerUrl || shop.logoUrl} alt={shop.name} label={shop.name} />
                   </div>
-                  <div className="p-4 space-y-2">
-                    <div className="text-xs text-stone-500 dark:text-stone-400 flex items-center gap-1.5 truncate">
-                      <span>{shop.isVerified ? 'Vérifiée' : 'Boutique'}</span>
-                      {shop.isSponsored && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-[#C2410C] dark:text-amber-400 font-medium">Sponsorisée</span>
-                        </>
-                      )}
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">{dist} km</span>
+                  <div className="p-4 space-y-1.5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-full overflow-hidden bg-neutral-200 dark:bg-neutral-800 shrink-0">
+                        <MediaFallback src={shop.logoUrl} alt={shop.name} label={shop.name} />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-[#0F0F0F] dark:text-[#F1F1F1] truncate flex items-center gap-1">
+                          <span className="truncate">{shop.name}</span>
+                          {shop.isVerified && <CheckCircle2 className="w-3.5 h-3.5 text-[#606060] shrink-0" />}
+                        </h3>
+                        <p className="text-[11px] text-[#606060] dark:text-[#AAAAAA] truncate tabular-nums">
+                          {shop.city} · {dist} km {shop.isSponsored ? '· Sponsorisée' : ''}
+                        </p>
+                      </div>
                     </div>
-                    <h3 className="text-base font-bold text-stone-900 dark:text-stone-100 truncate">{shop.name}</h3>
-                    <p className="text-xs text-stone-600 dark:text-stone-400 line-clamp-2">{shop.description}</p>
-                    <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
-                      {shop.city} · {catLabel(shop.category)}
-                    </p>
+                    <p className="text-xs text-[#606060] dark:text-[#AAAAAA] line-clamp-2 pt-1">{shop.description}</p>
                   </div>
                 </div>
+
                 <div className="px-4 pb-4 flex items-center gap-2">
                   <button
                     type="button"
@@ -575,7 +730,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                       setSelectedShopId(shop.id);
                       document.getElementById('catalogue-section')?.scrollIntoView({ behavior: 'smooth' });
                     }}
-                    className="flex-1 py-2 px-3 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    className="flex-1 min-h-[38px] py-1.5 px-3 rounded-full bg-[#F2F2F2] dark:bg-[#272727] hover:bg-[#E5E5E5] dark:hover:bg-[#3F3F3F] text-xs font-semibold text-[#0F0F0F] dark:text-[#F1F1F1] inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                   >
                     <Store className="w-3.5 h-3.5" />
                     <span>Voir produits</span>
@@ -583,7 +738,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onContactMerchant(shop)}
-                    className="py-2 px-3 rounded-lg bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-xs font-semibold whitespace-nowrap"
+                    className="min-h-[38px] py-1.5 px-4 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-xs font-semibold whitespace-nowrap"
                   >
                     Discuter
                   </button>
@@ -594,184 +749,263 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         </div>
       </section>
 
-      {/* Product Detail Modal */}
+      {/* YouTube Watch-Page Product Detail Modal */}
       {selectedProduct && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-t-3xl sm:rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-6">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs text-stone-500 dark:text-stone-400">
-                  {catLabel(selectedProduct.category)} · {shopMap.get(selectedProduct.shopId)?.name}
-                </p>
-                <h2 className="text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-100 mt-0.5">
-                  {selectedProduct.name}
-                </h2>
-              </div>
+        <div
+          onClick={() => setSelectedProduct(null)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-ui-enter bg-white dark:bg-[#0F0F0F] border border-neutral-200 dark:border-neutral-800 rounded-t-3xl sm:rounded-2xl max-w-6xl w-full max-h-[94vh] overflow-y-auto p-4 sm:p-6 space-y-5"
+          >
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-xs font-medium text-[#606060] dark:text-[#AAAAAA]">
+                {catLabel(selectedProduct.category)} · {pdpShop?.name}
+              </span>
               <button
                 type="button"
                 onClick={() => setSelectedProduct(null)}
-                className="p-2 rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
+                aria-label="Fermer la fiche produit"
+                className="w-10 h-10 flex items-center justify-center rounded-full text-[#0F0F0F] dark:text-[#F1F1F1] hover:bg-[#F2F2F2] dark:hover:bg-[#272727]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-3">
-                <div className="aspect-[4/3] rounded-xl overflow-hidden bg-stone-100 dark:bg-stone-900">
-                  <MediaFallback src={selectedProduct.imageUrl} alt={selectedProduct.name} />
-                </div>
-                {selectedProduct.videoUrl && (
-                  <video controls className="w-full rounded-xl border border-stone-200 dark:border-stone-800 max-h-48">
-                    <source src={selectedProduct.videoUrl} />
-                  </video>
-                )}
-              </div>
-
-              <div className="space-y-4">
-                <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
-                  {selectedProduct.description}
-                </p>
-                <div className="p-4 rounded-xl bg-stone-50 dark:bg-stone-900/70 space-y-2">
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-xs text-stone-500">Prix unitaire (Détail)</span>
-                    <span className="text-lg font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100">
-                      {formatMoney(selectedProduct.promoPrice || selectedProduct.price, currency)}
-                    </span>
-                  </div>
-                  {selectedProduct.wholesalePrice && (
-                    <div className="flex items-baseline justify-between">
-                      <span className="text-xs text-stone-500">
-                        Prix grossiste (min. {selectedProduct.wholesaleMinQty || 5} unités)
-                      </span>
-                      <span className="text-sm font-bold font-mono tabular-nums text-[#0F766E] dark:text-teal-400">
-                        {formatMoney(selectedProduct.wholesalePrice, currency)}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex items-baseline justify-between text-xs text-stone-500">
-                    <span>Disponibilité en stock</span>
-                    <span className="tabular-nums font-medium">{selectedProduct.stock} unités</span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onAddToCart(selectedProduct, 1, false);
-                      setSelectedProduct(null);
-                    }}
-                    className="flex-1 py-2.5 px-4 rounded-lg bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#0D655E] whitespace-nowrap"
-                  >
-                    Acheter au détail
-                  </button>
-                  {selectedProduct.wholesalePrice && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onAddToCart(selectedProduct, selectedProduct.wholesaleMinQty || 5, true);
-                        setSelectedProduct(null);
-                      }}
-                      className="flex-1 py-2.5 px-4 rounded-lg border border-[#0F766E] text-[#0F766E] dark:text-teal-400 text-sm font-semibold whitespace-nowrap"
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left Column: Video/Image Player + Channel Row + Description + Comments */}
+              <div className="lg:col-span-8 space-y-4">
+                <div className="aspect-video rounded-xl overflow-hidden bg-black">
+                  {selectedProduct.videoUrl ? (
+                    <video
+                      key={selectedProduct.id}
+                      controls
+                      poster={
+                        selectedProduct.imageUrl?.startsWith('/src/assets/')
+                          ? `.${selectedProduct.imageUrl}`
+                          : selectedProduct.imageUrl
+                      }
+                      className="w-full h-full object-cover"
                     >
-                      Acheter en gros (×{selectedProduct.wholesaleMinQty || 5})
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between pt-2">
-                  {shopMap.get(selectedProduct.shopId) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const s = shopMap.get(selectedProduct.shopId);
-                        if (s) onContactMerchant(s, selectedProduct);
-                        setSelectedProduct(null);
-                      }}
-                      className="text-xs font-semibold text-[#0F766E] dark:text-teal-400 hover:underline inline-flex items-center gap-1.5"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>
-                        {selectedProduct.negotiable
-                          ? 'Négocier le prix avec le commerçant'
-                          : 'Contacter le commerçant'}
-                      </span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setReportTarget({
-                        id: selectedProduct.id,
-                        name: selectedProduct.name,
-                        type: 'product',
-                      })
-                    }
-                    className="text-xs text-stone-400 hover:text-red-500 inline-flex items-center gap-1"
-                  >
-                    <Flag className="w-3.5 h-3.5" />
-                    <span>Signaler</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Reviews Section */}
-            <div className="pt-5 border-t border-stone-200 dark:border-stone-800 space-y-4">
-              <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
-                Avis et notes clients ({reviews.filter((r) => r.productId === selectedProduct.id).length})
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2.5 max-h-48 overflow-y-auto pr-2">
-                  {reviews.filter((r) => r.productId === selectedProduct.id).length === 0 ? (
-                    <p className="text-xs text-stone-500">Aucun avis pour le moment.</p>
+                      <source src={selectedProduct.videoUrl} />
+                    </video>
                   ) : (
-                    reviews
-                      .filter((r) => r.productId === selectedProduct.id)
-                      .map((rev) => (
-                        <div key={rev.id} className="p-3 rounded-lg bg-stone-50 dark:bg-stone-900/60 text-xs space-y-1">
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold text-stone-800 dark:text-stone-200">{rev.authorName}</span>
-                            <span className="text-amber-500 font-mono tabular-nums">{rev.rating}/5 ★</span>
-                          </div>
-                          <p className="text-stone-600 dark:text-stone-400">{rev.comment}</p>
-                        </div>
-                      ))
+                    <MediaFallback src={selectedProduct.imageUrl} alt={selectedProduct.name} />
                   )}
                 </div>
 
-                <form onSubmit={handleSubmitReview} className="space-y-3">
+                <h2 className="text-xl sm:text-2xl font-bold text-[#0F0F0F] dark:text-[#F1F1F1] [text-wrap:balance]">
+                  {selectedProduct.name}
+                </h2>
+
+                {/* YouTube Channel & Primary Action Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 py-2">
                   <div className="flex items-center gap-3">
-                    <label className="text-xs font-medium text-stone-600 dark:text-stone-400">Note :</label>
+                    {pdpShop && (
+                      <div className="w-10 h-10 rounded-full overflow-hidden bg-neutral-200 dark:bg-neutral-800 shrink-0">
+                        <MediaFallback src={pdpShop.logoUrl} alt={pdpShop.name} label={pdpShop.name} />
+                      </div>
+                    )}
+                    <div>
+                      <p className="text-sm font-bold text-[#0F0F0F] dark:text-[#F1F1F1] inline-flex items-center gap-1">
+                        <span>{pdpShop?.name}</span>
+                        {pdpShop?.isVerified && <CheckCircle2 className="w-4 h-4 text-[#606060]" />}
+                      </p>
+                      <p className="text-xs text-[#606060] dark:text-[#AAAAAA] tabular-nums">
+                        {pdpShop?.city} · Stock : {selectedProduct.stock} · {selectedProduct.salesCount} vendus
+                      </p>
+                    </div>
+                    {pdpShop && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onContactMerchant(pdpShop, selectedProduct);
+                          setSelectedProduct(null);
+                        }}
+                        className="ml-2 h-9 px-4 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+                      >
+                        {selectedProduct.negotiable ? 'Négocier' : 'Contacter'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center bg-[#F2F2F2] dark:bg-[#272727] rounded-full p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setPdpQty((q) => Math.max(1, q - 1))}
+                        aria-label="Diminuer la quantité"
+                        className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-neutral-200 dark:hover:bg-[#3F3F3F]"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-8 text-center font-mono font-bold tabular-nums text-xs">{pdpQty}</span>
+                      <button
+                        type="button"
+                        onClick={() => setPdpQty((q) => Math.min(Math.max(1, selectedProduct.stock), q + 1))}
+                        aria-label="Augmenter la quantité"
+                        className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-neutral-200 dark:hover:bg-[#3F3F3F]"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={selectedProduct.stock <= 0}
+                      onClick={() => {
+                        onAddToCart(selectedProduct, pdpQty, pdpIsWholesale);
+                        setSelectedProduct(null);
+                      }}
+                      className="h-10 px-5 rounded-full bg-[#FF0000] hover:bg-[#CC0000] text-white text-xs font-semibold whitespace-nowrap disabled:opacity-40"
+                    >
+                      Ajouter · {formatMoney(pdpUnitPrice * pdpQty, currency)}
+                    </button>
+
+                    {selectedProduct.wholesalePrice && !pdpIsWholesale && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAddToCart(selectedProduct, selectedProduct.wholesaleMinQty || 5, true);
+                          setSelectedProduct(null);
+                        }}
+                        className="h-10 px-4 rounded-full bg-[#F2F2F2] dark:bg-[#272727] text-[#0F0F0F] dark:text-[#F1F1F1] text-xs font-semibold whitespace-nowrap hover:bg-[#E5E5E5] dark:hover:bg-[#3F3F3F]"
+                      >
+                        Lot gros (×{selectedProduct.wholesaleMinQty || 5})
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReportTarget({
+                          id: selectedProduct.id,
+                          name: selectedProduct.name,
+                          type: 'product',
+                        })
+                      }
+                      aria-label="Signaler"
+                      title="Signaler"
+                      className="w-10 h-10 rounded-full bg-[#F2F2F2] dark:bg-[#272727] text-[#606060] hover:text-[#CC0000] flex items-center justify-center"
+                    >
+                      <Flag className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* YouTube Description Box */}
+                <div className="rounded-xl bg-[#F2F2F2] dark:bg-[#272727] p-4 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-3 font-semibold text-[#0F0F0F] dark:text-[#F1F1F1] tabular-nums">
+                    <span>Prix : {formatMoney(pdpUnitPrice, currency)}</span>
+                    {selectedProduct.wholesalePrice && (
+                      <span>
+                        · Tarif gros : {formatMoney(selectedProduct.wholesalePrice, currency)} (dès{' '}
+                        {selectedProduct.wholesaleMinQty || 5} unités)
+                      </span>
+                    )}
+                    <span>· Note : {selectedProduct.rating.toFixed(1)}/5 ★</span>
+                  </div>
+                  <p className="text-sm text-[#0F0F0F] dark:text-[#F1F1F1] leading-relaxed">
+                    {selectedProduct.description}
+                  </p>
+                </div>
+
+                {/* YouTube Comments / Reviews */}
+                <div className="pt-2 space-y-4">
+                  <h3 className="text-base font-bold text-[#0F0F0F] dark:text-[#F1F1F1]">
+                    {reviews.filter((r) => r.productId === selectedProduct.id).length} avis clients
+                  </h3>
+
+                  <form onSubmit={handleSubmitReview} className="flex flex-col sm:flex-row gap-2 items-start">
                     <select
                       value={reviewRating}
                       onChange={(e) => setReviewRating(Number(e.target.value))}
-                      className="px-2.5 py-1 rounded border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+                      className="h-10 px-3 rounded-full bg-[#F2F2F2] dark:bg-[#272727] text-xs font-medium text-[#0F0F0F] dark:text-[#F1F1F1]"
                     >
                       {[5, 4, 3, 2, 1].map((n) => (
                         <option key={n} value={n}>
-                          {n} étoiles
+                          {n} ★
                         </option>
                       ))}
                     </select>
+                    <input
+                      required
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder="Ajouter un commentaire ou avis..."
+                      className="flex-1 w-full h-10 px-4 rounded-full border border-neutral-300 dark:border-neutral-700 bg-transparent text-sm text-[#0F0F0F] dark:text-[#F1F1F1]"
+                    />
+                    <button
+                      type="submit"
+                      className="h-10 px-5 rounded-full bg-[#065FD4] text-white text-xs font-semibold shrink-0"
+                    >
+                      Publier
+                    </button>
+                  </form>
+                  {reviewStatus && <p className="text-xs text-[#065FD4] dark:text-[#3EA6FF]">{reviewStatus}</p>}
+
+                  <div className="space-y-3">
+                    {reviews.filter((r) => r.productId === selectedProduct.id).length === 0 ? (
+                      <p className="text-xs text-[#606060] dark:text-[#AAAAAA]">
+                        Aucun avis pour le moment. Soyez le premier à noter ce produit.
+                      </p>
+                    ) : (
+                      reviews
+                        .filter((r) => r.productId === selectedProduct.id)
+                        .map((rev) => (
+                          <div key={rev.id} className="flex items-start gap-3 text-xs">
+                            <div className="w-8 h-8 rounded-full bg-neutral-200 dark:bg-neutral-800 flex items-center justify-center font-bold shrink-0">
+                              {rev.authorName.charAt(0)}
+                            </div>
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-[#0F0F0F] dark:text-[#F1F1F1]">
+                                  {rev.authorName}
+                                </span>
+                                <span className="text-amber-500 font-mono tabular-nums">{rev.rating}/5 ★</span>
+                              </div>
+                              <p className="text-[#0F0F0F] dark:text-[#F1F1F1]">{rev.comment}</p>
+                            </div>
+                          </div>
+                        ))
+                    )}
                   </div>
-                  <textarea
-                    required
-                    rows={2}
-                    value={reviewComment}
-                    onChange={(e) => setReviewComment(e.target.value)}
-                    placeholder="Partagez votre avis sur la qualité et la livraison..."
-                    className="w-full px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
-                  />
-                  <button
-                    type="submit"
-                    className="px-4 py-1.5 rounded-lg bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-xs font-semibold"
-                  >
-                    Publier l’avis
-                  </button>
-                  {reviewStatus && <p className="text-xs text-[#0F766E] dark:text-teal-400">{reviewStatus}</p>}
-                </form>
+                </div>
+              </div>
+
+              {/* Right Column: YouTube Up-Next / Related Products */}
+              <div className="lg:col-span-4 space-y-3">
+                <h3 className="text-sm font-bold text-[#0F0F0F] dark:text-[#F1F1F1]">
+                  À suivre · Produits similaires
+                </h3>
+                <div className="space-y-2.5">
+                  {relatedProducts.map((rel) => {
+                    const relShop = shopMap.get(rel.shopId);
+                    const relPrice = rel.promoPrice && rel.promoPrice < rel.price ? rel.promoPrice : rel.price;
+                    return (
+                      <button
+                        key={rel.id}
+                        type="button"
+                        onClick={() => setSelectedProduct(rel)}
+                        className="w-full flex items-start gap-2.5 text-left group rounded-xl p-1.5 hover:bg-[#F2F2F2] dark:hover:bg-[#272727] transition-colors"
+                      >
+                        <div className="w-36 aspect-video rounded-lg overflow-hidden bg-neutral-100 dark:bg-neutral-900 shrink-0">
+                          <MediaFallback src={rel.imageUrl} alt={rel.name} label={rel.name} />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="text-xs font-semibold line-clamp-2 text-[#0F0F0F] dark:text-[#F1F1F1] group-hover:text-[#CC0000]">
+                            {rel.name}
+                          </p>
+                          <p className="text-[11px] text-[#606060] dark:text-[#AAAAAA] truncate">{relShop?.name}</p>
+                          <p className="text-xs font-bold font-mono tabular-nums text-[#0F0F0F] dark:text-[#F1F1F1]">
+                            {formatMoney(relPrice, currency)}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
@@ -780,40 +1014,49 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
       {/* Product Comparison Modal */}
       {compareModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-2xl max-w-4xl w-full p-6 space-y-5 overflow-x-auto">
+        <div
+          onClick={() => setCompareModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-ui-enter bg-white dark:bg-[#212121] border border-neutral-200 dark:border-neutral-800 rounded-t-3xl sm:rounded-2xl max-w-4xl w-full p-5 sm:p-6 space-y-5 overflow-x-auto max-h-[90vh]"
+          >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100">
+              <h3 className="text-lg font-bold text-[#0F0F0F] dark:text-[#F1F1F1]">
                 Comparateur de produits ({compareProducts.length})
               </h3>
               <button
                 type="button"
                 onClick={() => setCompareModalOpen(false)}
-                className="p-2 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800"
+                aria-label="Fermer le comparateur"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-[#F2F2F2] dark:hover:bg-[#303030]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <table className="w-full text-xs text-left border-collapse">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-stone-800">
-                  <th className="py-2.5 pr-4 text-stone-500 font-medium">Critère</th>
+                <tr className="border-b border-neutral-200 dark:border-neutral-700">
+                  <th className="py-2.5 pr-4 text-[#606060] font-medium">Critère</th>
                   {compareProducts.map((p) => (
-                    <th key={p.id} className="py-2.5 px-3 font-bold text-stone-900 dark:text-stone-100">
+                    <th key={p.id} className="py-2.5 px-3 font-bold text-[#0F0F0F] dark:text-[#F1F1F1]">
                       {p.name}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+              <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
                 <tr>
-                  <td className="py-2.5 pr-4 text-stone-500">Boutique</td>
+                  <td className="py-2.5 pr-4 text-[#606060]">Boutique</td>
                   {compareProducts.map((p) => (
-                    <td key={p.id} className="py-2.5 px-3">{shopMap.get(p.shopId)?.name}</td>
+                    <td key={p.id} className="py-2.5 px-3">
+                      {shopMap.get(p.shopId)?.name}
+                    </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-2.5 pr-4 text-stone-500">Prix détail</td>
+                  <td className="py-2.5 pr-4 text-[#606060]">Prix détail</td>
                   {compareProducts.map((p) => (
                     <td key={p.id} className="py-2.5 px-3 font-mono font-bold tabular-nums">
                       {formatMoney(p.promoPrice || p.price, currency)}
@@ -821,7 +1064,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-2.5 pr-4 text-stone-500">Prix gros</td>
+                  <td className="py-2.5 pr-4 text-[#606060]">Prix gros</td>
                   {compareProducts.map((p) => (
                     <td key={p.id} className="py-2.5 px-3 font-mono tabular-nums">
                       {p.wholesalePrice ? formatMoney(p.wholesalePrice, currency) : '—'}
@@ -829,25 +1072,29 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-2.5 pr-4 text-stone-500">Note</td>
+                  <td className="py-2.5 pr-4 text-[#606060]">Note</td>
                   {compareProducts.map((p) => (
-                    <td key={p.id} className="py-2.5 px-3 tabular-nums">{p.rating.toFixed(1)} / 5</td>
+                    <td key={p.id} className="py-2.5 px-3 tabular-nums">
+                      {p.rating.toFixed(1)} / 5
+                    </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-2.5 pr-4 text-stone-500">Négociation</td>
+                  <td className="py-2.5 pr-4 text-[#606060]">Négociation</td>
                   {compareProducts.map((p) => (
-                    <td key={p.id} className="py-2.5 px-3">{p.negotiable ? 'Autorisée' : 'Prix fixe'}</td>
+                    <td key={p.id} className="py-2.5 px-3">
+                      {p.negotiable ? 'Autorisée' : 'Prix fixe'}
+                    </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-2.5 pr-4 text-stone-500">Action</td>
+                  <td className="py-2.5 pr-4 text-[#606060]">Action</td>
                   {compareProducts.map((p) => (
                     <td key={p.id} className="py-2.5 px-3">
                       <button
                         type="button"
-                        onClick={() => onAddToCart(p, 1, false)}
-                        className="px-3 py-1.5 rounded bg-[#0F766E] text-white font-semibold"
+                        onClick={() => handleQuickAdd(p, 1, false)}
+                        className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#FF0000] text-white font-semibold"
                       >
                         Ajouter
                       </button>
@@ -862,10 +1109,14 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
       {/* Report Modal */}
       {reportTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div
+          onClick={() => setReportTarget(null)}
+          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSubmitReport}
-            className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-xl max-w-md w-full p-5 space-y-4"
+            className="animate-ui-enter bg-white dark:bg-[#212121] border border-neutral-200 dark:border-neutral-800 rounded-t-3xl sm:rounded-2xl max-w-md w-full p-5 space-y-4"
           >
             <h4 className="text-base font-bold">Signaler : {reportTarget.name}</h4>
             <textarea
@@ -874,17 +1125,20 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
               value={reportReason}
               onChange={(e) => setReportReason(e.target.value)}
               placeholder="Décrivez le problème (produit non conforme, fraude, prix abusif)..."
-              className="w-full px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+              className="w-full px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#121212] text-base sm:text-xs text-[#0F0F0F] dark:text-[#F1F1F1]"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setReportTarget(null)}
-                className="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs"
+                className="min-h-[40px] px-4 py-1.5 rounded-full bg-[#F2F2F2] dark:bg-[#303030] text-xs font-medium"
               >
                 Annuler
               </button>
-              <button type="submit" className="px-4 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold">
+              <button
+                type="submit"
+                className="min-h-[40px] px-4 py-1.5 rounded-full bg-[#CC0000] text-white text-xs font-semibold"
+              >
                 Envoyer signalement
               </button>
             </div>

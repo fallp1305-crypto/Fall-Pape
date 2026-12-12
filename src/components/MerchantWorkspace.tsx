@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Check, Edit3, Megaphone, Package, Plus, Store, Trash2, X } from 'lucide-react';
+import { BarChart3, Check, Edit3, ImagePlus, Megaphone, Package, Plus, Store, Trash2, X } from 'lucide-react';
 import {
   type BusinessCategory,
   type Currency,
@@ -25,8 +25,10 @@ interface MerchantWorkspaceProps {
   orders: Order[];
   promos: PromoCode[];
   returns: ReturnRequest[];
+  initialTab?: 'overview' | 'products' | 'orders' | 'shop' | 'promos';
+  tabSignal?: number;
   onRequireAuth: () => void;
-  onRefreshMarketplace: () => void;
+  onRefreshMarketplace: () => Promise<void> | void;
 }
 
 export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
@@ -39,6 +41,8 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
   orders,
   promos,
   returns,
+  initialTab = 'overview',
+  tabSignal,
   onRequireAuth,
   onRefreshMarketplace,
 }) => {
@@ -59,7 +63,11 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
     [returns, currentUser]
   );
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'shop' | 'promos'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'shop' | 'promos'>(initialTab);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab, tabSignal]);
 
   // Shop form
   const activeShop = myShops[0];
@@ -103,6 +111,64 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
   const [promoCode, setPromoCode] = useState('');
   const [promoPct, setPromoPct] = useState('15');
   const [feedback, setFeedback] = useState('');
+  const [feedbackType, setFeedbackType] = useState<'success' | 'error'>('success');
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [savingProduct, setSavingProduct] = useState(false);
+
+  const showFeedback = (msg: string, type: 'success' | 'error' = 'success', expired = false) => {
+    setFeedback(msg);
+    setFeedbackType(type);
+    setSessionExpired(expired);
+  };
+
+  const resetProductForm = () => {
+    setEditingProductId(null);
+    setProdName('');
+    setProdDesc('');
+    setProdPrice('');
+    setProdPromo('');
+    setProdWholesale('');
+    setProdWholesaleQty('5');
+    setProdStock('20');
+    setProdImage('./src/assets/images/product_featured_bundle_1797006196556.jpg');
+    setProdVideo('');
+    setProdNegotiable(true);
+    setProdDeal(false);
+  };
+
+  const readImageFile = (e: React.ChangeEvent<HTMLInputElement>, onDone: (dataUrl: string) => void) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      const rawDataUrl = reader.result;
+      if (file.type === 'image/svg+xml' || rawDataUrl.length < 180_000) {
+        onDone(rawDataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 900;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          onDone(rawDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        onDone(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = () => onDone(rawDataUrl);
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  };
 
   if (!currentUser || !authToken) {
     return (
@@ -133,6 +199,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
   const handleSaveShop = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback('');
+    setSessionExpired(false);
     try {
       const endpoint = activeShop ? `/api/shops/${activeShop.id}` : '/api/shops';
       const method = activeShop ? 'PATCH' : 'POST';
@@ -143,11 +210,11 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
           Authorization: `Bearer ${authToken}`,
         },
         body: JSON.stringify({
-          name: shopName,
+          name: shopName.trim(),
           category: shopCategory,
-          city: shopCity,
-          address: shopAddress,
-          description: shopDesc,
+          city: shopCity.trim() || 'Dakar',
+          address: shopAddress.trim(),
+          description: shopDesc.trim(),
           logoUrl: shopLogo,
           bannerUrl: shopBanner,
           salesMode,
@@ -155,24 +222,86 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
       });
       const data = await safeJson<{ error?: string }>(resp);
       if (!resp.ok) {
-        setFeedback(data.error || 'Erreur lors de la sauvegarde.');
+        if (resp.status === 401) {
+          showFeedback('Votre session a expiré. Veuillez vous reconnecter.', 'error', true);
+          return;
+        }
+        showFeedback(data.error || 'Erreur lors de la sauvegarde.', 'error');
         return;
       }
-      setFeedback('Boutique enregistrée avec succès.');
-      onRefreshMarketplace();
+      showFeedback('Boutique enregistrée avec succès.', 'success');
+      setActiveTab('products');
+      await onRefreshMarketplace();
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde.');
+      showFeedback(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde.', 'error');
     }
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeShop) {
-      setFeedback('Créez d’abord votre boutique dans l’onglet Ma Boutique.');
+    if (savingProduct) return;
+    setFeedback('');
+    setSessionExpired(false);
+
+    const trimmedName = prodName.trim();
+    const priceNum = Number(prodPrice);
+    const promoNum = prodPromo ? Number(prodPromo) : 0;
+    const wholesaleNum = prodWholesale ? Number(prodWholesale) : 0;
+    const wholesaleMinNum = Number(prodWholesaleQty) || 5;
+    const stockNum = Number(prodStock);
+
+    if (trimmedName.length < 2) {
+      showFeedback('Le nom du produit doit contenir au moins 2 caractères.', 'error');
       return;
     }
-    setFeedback('');
+    if (!Number.isFinite(priceNum) || priceNum <= 0) {
+      showFeedback('Veuillez saisir un prix détail valide supérieur à 0.', 'error');
+      return;
+    }
+    if (promoNum > 0 && promoNum >= priceNum) {
+      showFeedback('Le prix promotionnel doit être inférieur au prix détail.', 'error');
+      return;
+    }
+    if (!Number.isFinite(stockNum) || stockNum < 0) {
+      showFeedback('Veuillez saisir un stock valide (0 ou plus).', 'error');
+      return;
+    }
+
+    setSavingProduct(true);
     try {
+      let targetShop = activeShop;
+      let createdShopNow = false;
+      if (!targetShop) {
+        const autoShopResp = await apiFetch('/api/shops', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            name: shopName.trim() || `Boutique ${currentUser.firstName} ${currentUser.lastName}`.trim(),
+            category: shopCategory || categories[0]?.id || 'alimentation',
+            city: shopCity.trim() || currentUser.city || 'Dakar',
+            address: shopAddress.trim() || currentUser.address || '',
+            description: shopDesc.trim() || 'Boutique officielle sur COM.COMMERCE',
+            logoUrl: shopLogo,
+            bannerUrl: shopBanner,
+            salesMode,
+          }),
+        });
+        const autoShopData = await safeJson<{ error?: string; shop?: Shop }>(autoShopResp);
+        if (!autoShopResp.ok || !autoShopData.shop) {
+          if (autoShopResp.status === 401) {
+            showFeedback('Votre session a expiré. Veuillez vous reconnecter.', 'error', true);
+            return;
+          }
+          showFeedback(autoShopData.error || 'Impossible de créer votre boutique automatiquement.', 'error');
+          return;
+        }
+        targetShop = autoShopData.shop;
+        createdShopNow = true;
+      }
+
       const endpoint = editingProductId ? `/api/products/${editingProductId}` : '/api/products';
       const method = editingProductId ? 'PATCH' : 'POST';
       const resp = await apiFetch(endpoint, {
@@ -182,36 +311,47 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
           Authorization: `Bearer ${authToken}`,
         },
         body: JSON.stringify({
-          shopId: activeShop.id,
-          name: prodName,
-          description: prodDesc,
-          category: activeShop.category,
-          price: Number(prodPrice),
-          promoPrice: prodPromo ? Number(prodPromo) : 0,
-          wholesalePrice: prodWholesale ? Number(prodWholesale) : 0,
-          wholesaleMinQty: Number(prodWholesaleQty) || 5,
-          stock: Number(prodStock),
-          imageUrl: prodImage,
-          videoUrl: prodVideo,
+          shopId: targetShop.id,
+          name: trimmedName,
+          description: prodDesc.trim(),
+          category: targetShop.category,
+          price: priceNum,
+          promoPrice: promoNum > 0 ? promoNum : 0,
+          wholesalePrice: wholesaleNum > 0 ? wholesaleNum : 0,
+          wholesaleMinQty: Math.max(1, Math.floor(wholesaleMinNum)),
+          stock: Math.max(0, Math.floor(stockNum)),
+          imageUrl: prodImage.trim() || './src/assets/images/product_featured_bundle_1797006196556.jpg',
+          videoUrl: prodVideo.trim(),
           negotiable: prodNegotiable,
           isDealOfDay: prodDeal,
         }),
       });
       const data = await safeJson<{ error?: string }>(resp);
       if (!resp.ok) {
-        setFeedback(data.error || 'Erreur produit.');
+        if (createdShopNow) await onRefreshMarketplace();
+        if (resp.status === 401) {
+          showFeedback('Votre session a expiré. Veuillez vous reconnecter.', 'error', true);
+          return;
+        }
+        showFeedback(data.error || 'Erreur lors de la publication du produit.', 'error');
         return;
       }
-      setEditingProductId(null);
-      setProdName('');
-      setProdDesc('');
-      setProdPrice('');
-      setProdPromo('');
-      setProdWholesale('');
-      setFeedback('Catalogue mis à jour.');
-      onRefreshMarketplace();
+
+      const wasEditing = Boolean(editingProductId);
+      resetProductForm();
+      showFeedback(
+        wasEditing
+          ? 'Produit modifié avec succès.'
+          : activeShop
+          ? 'Produit publié avec succès dans votre catalogue.'
+          : `Boutique « ${targetShop.name} » créée et produit publié avec succès.`,
+        'success'
+      );
+      await onRefreshMarketplace();
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'Erreur produit.');
+      showFeedback(err instanceof Error ? err.message : 'Erreur lors de l’enregistrement du produit.', 'error');
+    } finally {
+      setSavingProduct(false);
     }
   };
 
@@ -308,18 +448,12 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
           <h1 className="text-2xl font-bold text-stone-900 dark:text-stone-100">
             Espace Commerçant {activeShop ? `· ${activeShop.name}` : ''}
           </h1>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            Gérez votre boutique, vos produits, vos stocks, vos commandes et vos campagnes promotionnelles
-          </p>
         </div>
 
         <div className="w-full md:w-auto max-w-full flex items-center gap-1 p-1 bg-stone-100 dark:bg-stone-800/80 rounded-lg overflow-x-auto">
           {[
             { id: 'overview', label: 'Statistiques & Clients' },
             { id: 'products', label: `Produits (${myProducts.length})` },
-            { id: 'orders', label: `Commandes (${myOrders.length})` },
-            { id: 'promos', label: 'Publicité & Promos' },
-            { id: 'shop', label: activeShop ? 'Ma Boutique' : 'Créer Boutique' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -338,24 +472,24 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
       </div>
 
       {feedback && (
-        <div className="p-3 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-xs text-[#0F766E] dark:text-teal-300">
-          {feedback}
-        </div>
-      )}
-
-      {!activeShop && activeTab !== 'shop' && (
-        <div className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-xl p-6 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h3 className="text-base font-bold">Vous n’avez pas encore créé votre boutique</h3>
-            <p className="text-xs text-stone-500">Configurez votre logo, votre type de commerce et votre adresse en 1 minute.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('shop')}
-            className="px-4 py-2 rounded-lg bg-[#0F766E] text-white text-xs font-semibold"
-          >
-            Créer ma boutique
-          </button>
+        <div
+          role={feedbackType === 'error' ? 'alert' : 'status'}
+          className={`p-3.5 rounded-xl text-xs flex flex-wrap items-center justify-between gap-3 ${
+            feedbackType === 'error'
+              ? 'bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300'
+              : 'bg-teal-50 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-800/80 text-[#0F766E] dark:text-teal-300'
+          }`}
+        >
+          <span className="font-medium">{feedback}</span>
+          {sessionExpired && (
+            <button
+              type="button"
+              onClick={onRequireAuth}
+              className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-700 transition-colors shrink-0"
+            >
+              Se reconnecter
+            </button>
+          )}
         </div>
       )}
 
@@ -421,80 +555,149 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={handleSaveProduct}
-            className="lg:col-span-5 bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-4"
+            className="lg:col-span-5 bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-2xl p-5 sm:p-6 space-y-4"
           >
-            <h3 className="text-sm font-bold flex items-center gap-2">
+            <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
               <Plus className="w-4 h-4 text-[#0F766E]" />
               <span>{editingProductId ? 'Modifier le produit' : 'Ajouter un nouveau produit'}</span>
             </h3>
-            <input
-              required
-              value={prodName}
-              onChange={(e) => setProdName(e.target.value)}
-              placeholder="Nom du produit *"
-              className="w-full px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
-            />
-            <textarea
-              rows={2}
-              value={prodDesc}
-              onChange={(e) => setProdDesc(e.target.value)}
-              placeholder="Description détaillée..."
-              className="w-full px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
-            />
+
+            <div>
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                Nom du produit *
+              </label>
+              <input
+                required
+                value={prodName}
+                onChange={(e) => setProdName(e.target.value)}
+                placeholder="Ex. Panier Teranga Bio / Smartphone Pro"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                Description
+              </label>
+              <textarea
+                rows={2}
+                value={prodDesc}
+                onChange={(e) => setProdDesc(e.target.value)}
+                placeholder="Détails, formats, provenance ou garantie..."
+                className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
+              />
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                  Prix détail (FCFA) *
+                </label>
+                <input
+                  required
+                  min={1}
+                  type="number"
+                  value={prodPrice}
+                  onChange={(e) => setProdPrice(e.target.value)}
+                  placeholder="15000"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs tabular-nums text-stone-900 dark:text-stone-100"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                  Prix promo (optionnel)
+                </label>
+                <input
+                  min={0}
+                  type="number"
+                  value={prodPromo}
+                  onChange={(e) => setProdPromo(e.target.value)}
+                  placeholder="12500"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs tabular-nums text-stone-900 dark:text-stone-100"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                  Prix gros
+                </label>
+                <input
+                  min={0}
+                  type="number"
+                  value={prodWholesale}
+                  onChange={(e) => setProdWholesale(e.target.value)}
+                  placeholder="11000"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs tabular-nums text-stone-900 dark:text-stone-100"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                  Qté min gros
+                </label>
+                <input
+                  min={1}
+                  type="number"
+                  value={prodWholesaleQty}
+                  onChange={(e) => setProdWholesaleQty(e.target.value)}
+                  placeholder="5"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs tabular-nums text-stone-900 dark:text-stone-100"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                  Stock *
+                </label>
+                <input
+                  required
+                  min={0}
+                  type="number"
+                  value={prodStock}
+                  onChange={(e) => setProdStock(e.target.value)}
+                  placeholder="20"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs tabular-nums text-stone-900 dark:text-stone-100"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                Photo du produit
+              </label>
+              <div className="flex items-center gap-2">
+                <div className="w-11 h-11 rounded-xl overflow-hidden bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 shrink-0">
+                  <MediaFallback src={prodImage} alt="Aperçu" />
+                </div>
+                <input
+                  value={prodImage}
+                  onChange={(e) => setProdImage(e.target.value)}
+                  placeholder="URL Photo du produit"
+                  className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
+                />
+                <label
+                  title="Importer une photo"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 cursor-pointer shrink-0"
+                >
+                  <ImagePlus className="w-4 h-4 text-[#0F766E]" />
+                  <input type="file" accept="image/*" onChange={(e) => readImageFile(e, setProdImage)} className="hidden" />
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                Vidéo de démonstration (optionnel)
+              </label>
               <input
-                required
-                type="number"
-                value={prodPrice}
-                onChange={(e) => setProdPrice(e.target.value)}
-                placeholder="Prix détail (FCFA) *"
-                className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs tabular-nums"
-              />
-              <input
-                type="number"
-                value={prodPromo}
-                onChange={(e) => setProdPromo(e.target.value)}
-                placeholder="Prix promo (optionnel)"
-                className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs tabular-nums"
+                value={prodVideo}
+                onChange={(e) => setProdVideo(e.target.value)}
+                placeholder="https://.../demo.mp4"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
               />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input
-                type="number"
-                value={prodWholesale}
-                onChange={(e) => setProdWholesale(e.target.value)}
-                placeholder="Prix gros"
-                className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs tabular-nums"
-              />
-              <input
-                type="number"
-                value={prodWholesaleQty}
-                onChange={(e) => setProdWholesaleQty(e.target.value)}
-                placeholder="Qté min gros"
-                className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs tabular-nums"
-              />
-              <input
-                required
-                type="number"
-                value={prodStock}
-                onChange={(e) => setProdStock(e.target.value)}
-                placeholder="Stock"
-                className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs tabular-nums"
-              />
-            </div>
-            <input
-              value={prodImage}
-              onChange={(e) => setProdImage(e.target.value)}
-              placeholder="URL Photo du produit"
-              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs"
-            />
-            <input
-              value={prodVideo}
-              onChange={(e) => setProdVideo(e.target.value)}
-              placeholder="URL Vidéo de démonstration (optionnel)"
-              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs"
-            />
-            <div className="flex flex-col gap-2 text-xs">
+
+            <div className="flex flex-col gap-2 text-xs text-stone-700 dark:text-stone-300">
               <label className="inline-flex items-center gap-2 min-h-[36px]">
                 <input type="checkbox" checked={prodNegotiable} onChange={(e) => setProdNegotiable(e.target.checked)} className="w-4 h-4" />
                 <span>Négociation de prix autorisée</span>
@@ -504,21 +707,26 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
                 <span>Mettre en avant dans « Offres du jour »</span>
               </label>
             </div>
-            <div className="flex gap-2">
+            <div className="flex gap-2 pt-1">
               <button
                 type="submit"
-                className="flex-1 min-h-[44px] py-2.5 rounded-lg bg-[#0F766E] text-white text-xs font-semibold"
+                disabled={savingProduct}
+                className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-[#0F766E] text-white text-xs font-semibold hover:bg-[#0D655E] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed transition-all inline-flex items-center justify-center gap-2 cursor-pointer"
               >
-                {editingProductId ? 'Enregistrer modifications' : 'Publier le produit'}
+                {savingProduct
+                  ? editingProductId
+                    ? 'Enregistrement...'
+                    : 'Publication...'
+                  : editingProductId
+                  ? 'Enregistrer modifications'
+                  : 'Publier le produit'}
               </button>
               {editingProductId && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditingProductId(null);
-                    setProdName('');
-                  }}
-                  className="px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-xs"
+                  disabled={savingProduct}
+                  onClick={resetProductForm}
+                  className="min-h-[46px] px-4 py-2 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-medium hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
                 >
                   Annuler
                 </button>
@@ -530,7 +738,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
             {myProducts.map((p) => (
               <div
                 key={p.id}
-                className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden flex flex-col"
+                className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-2xl overflow-hidden flex flex-col"
               >
                 <div className="aspect-[16/9] bg-stone-100 dark:bg-stone-900">
                   <MediaFallback src={p.imageUrl} alt={p.name} />
@@ -552,13 +760,14 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
                         setProdPrice(String(p.price));
                         setProdPromo(p.promoPrice ? String(p.promoPrice) : '');
                         setProdWholesale(p.wholesalePrice ? String(p.wholesalePrice) : '');
+                        setProdWholesaleQty(p.wholesaleMinQty ? String(p.wholesaleMinQty) : '5');
                         setProdStock(String(p.stock));
                         setProdImage(p.imageUrl);
                         setProdVideo(p.videoUrl || '');
                         setProdNegotiable(p.negotiable);
                         setProdDeal(p.isDealOfDay);
                       }}
-                      className="flex-1 min-h-[44px] sm:min-h-0 py-1.5 rounded border border-stone-200 dark:border-stone-700 text-xs font-medium inline-flex items-center justify-center gap-1"
+                      className="flex-1 min-h-[44px] sm:min-h-[38px] py-1.5 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-medium inline-flex items-center justify-center gap-1"
                     >
                       <Edit3 className="w-3.5 h-3.5" /> Modifier
                     </button>
@@ -751,9 +960,18 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
       {activeTab === 'shop' && (
         <form
           onSubmit={handleSaveShop}
-          className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-xl p-6 max-w-3xl space-y-4"
+          className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-2xl p-6 max-w-3xl space-y-4"
         >
-          <h3 className="text-base font-bold">{activeShop ? 'Modifier ma boutique' : 'Créer ma boutique'}</h3>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-base font-bold">{activeShop ? 'Modifier ma boutique' : 'Créer ma boutique'}</h3>
+            <button
+              type="button"
+              onClick={() => setActiveTab('products')}
+              className="text-xs font-semibold text-[#0F766E] dark:text-teal-400 hover:underline"
+            >
+              Retour aux produits
+            </button>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium mb-1">Nom de la boutique *</label>
@@ -761,7 +979,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
                 required
                 value={shopName}
                 onChange={(e) => setShopName(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
               />
             </div>
             <div>
@@ -769,7 +987,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
               <select
                 value={shopCategory}
                 onChange={(e) => setShopCategory(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-stone-900 dark:text-stone-100"
               >
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -784,7 +1002,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
             value={shopDesc}
             onChange={(e) => setShopDesc(e.target.value)}
             placeholder="Présentation de votre boutique..."
-            className="w-full px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+            className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
           />
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <input
@@ -792,18 +1010,18 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
               value={shopCity}
               onChange={(e) => setShopCity(e.target.value)}
               placeholder="Ville"
-              className="px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
             />
             <input
               value={shopAddress}
               onChange={(e) => setShopAddress(e.target.value)}
               placeholder="Adresse exacte"
-              className="px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
             />
             <select
               value={salesMode}
               onChange={(e) => setSalesMode(e.target.value as 'retail' | 'wholesale' | 'both')}
-              className="px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-stone-900 dark:text-stone-100"
             >
               <option value="both">Gros & Détail</option>
               <option value="retail">Détail</option>
@@ -811,20 +1029,38 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
             </select>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              value={shopLogo}
-              onChange={(e) => setShopLogo(e.target.value)}
-              placeholder="URL Logo"
-              className="px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
-            />
-            <input
-              value={shopBanner}
-              onChange={(e) => setShopBanner(e.target.value)}
-              placeholder="URL Photo de couverture"
-              className="px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
-            />
+            <div className="flex gap-2">
+              <input
+                value={shopLogo}
+                onChange={(e) => setShopLogo(e.target.value)}
+                placeholder="URL Logo"
+                className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
+              />
+              <label
+                title="Importer un logo"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 cursor-pointer shrink-0"
+              >
+                <ImagePlus className="w-4 h-4 text-[#0F766E]" />
+                <input type="file" accept="image/*" onChange={(e) => readImageFile(e, setShopLogo)} className="hidden" />
+              </label>
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={shopBanner}
+                onChange={(e) => setShopBanner(e.target.value)}
+                placeholder="URL Photo de couverture"
+                className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
+              />
+              <label
+                title="Importer une photo de couverture"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 cursor-pointer shrink-0"
+              >
+                <ImagePlus className="w-4 h-4 text-[#0F766E]" />
+                <input type="file" accept="image/*" onChange={(e) => readImageFile(e, setShopBanner)} className="hidden" />
+              </label>
+            </div>
           </div>
-          <button type="submit" className="px-5 py-2.5 rounded-lg bg-[#0F766E] text-white text-xs font-semibold">
+          <button type="submit" className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0F766E] text-white text-xs font-semibold hover:bg-[#0D655E]">
             Enregistrer la boutique
           </button>
         </form>

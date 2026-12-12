@@ -70,6 +70,18 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     }
   }, [currentUser?.uid]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setConfirmedOrders([]);
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   const shopMap = useMemo(() => new Map(shops.map((s) => [s.id, s])), [shops]);
 
   const subtotal = useMemo(() => {
@@ -110,6 +122,11 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
   const grandTotal = Math.max(0, subtotal - promoDiscount - pointsDiscount + estimatedDeliveryFee);
 
   if (!open) return null;
+
+  const handleCloseDrawer = () => {
+    setConfirmedOrders([]);
+    onClose();
+  };
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -156,8 +173,14 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-end">
-      <div className="bg-white dark:bg-[#141921] w-full max-w-xl h-full overflow-y-auto border-l border-stone-200 dark:border-stone-800 p-4 sm:p-6 flex flex-col justify-between">
+    <div
+      onClick={handleCloseDrawer}
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-end"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="animate-drawer-in bg-white dark:bg-[#141921] w-full max-w-xl h-full overflow-y-auto border-l border-stone-200 dark:border-stone-800 p-4 sm:p-6 flex flex-col justify-between"
+      >
         <div className="space-y-5 sm:space-y-6">
           <div className="flex items-center justify-between pb-4 border-b border-stone-200 dark:border-stone-800">
             <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
@@ -165,12 +188,9 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
             </h2>
             <button
               type="button"
-              onClick={() => {
-                setConfirmedOrders([]);
-                onClose();
-              }}
+              onClick={handleCloseDrawer}
               aria-label="Fermer le panier"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-stone-100 dark:hover:bg-stone-800"
             >
               <X className="w-5 h-5" />
             </button>
@@ -206,21 +226,27 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
               ))}
               <button
                 type="button"
-                onClick={() => {
-                  setConfirmedOrders([]);
-                  onClose();
-                }}
-                className="w-full py-2.5 rounded-lg bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-sm font-semibold"
+                onClick={handleCloseDrawer}
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-sm font-semibold"
               >
                 Fermer
               </button>
             </div>
           ) : cart.length === 0 ? (
-            <p className="text-sm text-stone-500 py-10 text-center">Votre panier est vide.</p>
+            <div className="py-12 text-center space-y-3">
+              <p className="text-sm font-medium text-stone-600 dark:text-stone-400">Votre panier est vide.</p>
+              <button
+                type="button"
+                onClick={handleCloseDrawer}
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-semibold"
+              >
+                Continuer vos achats
+              </button>
+            </div>
           ) : (
             <form onSubmit={handlePlaceOrder} className="space-y-6">
               {error && (
-                <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
+                <div role="alert" className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
                   {error}
                 </div>
               )}
@@ -250,7 +276,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                           type="button"
                           onClick={() => onUpdateQty(p.id, -1)}
                           aria-label="Diminuer la quantité"
-                          className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700"
+                          className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800"
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
@@ -259,7 +285,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                           type="button"
                           onClick={() => onUpdateQty(p.id, 1)}
                           aria-label="Augmenter la quantité"
-                          className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700"
+                          className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -284,9 +310,9 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setDeliveryMode('home')}
-                    className={`min-h-[44px] p-3 rounded-xl border text-left flex items-center gap-2.5 text-xs font-semibold ${
+                    className={`min-h-[44px] p-3 rounded-xl border text-left flex items-center gap-2.5 text-xs font-semibold transition-colors ${
                       deliveryMode === 'home'
-                        ? 'border-[#0F766E] bg-teal-50/60 dark:bg-teal-950/30 text-[#0F766E]'
+                        ? 'border-[#0F766E] bg-teal-50/60 dark:bg-teal-950/30 text-[#0F766E] dark:text-teal-300'
                         : 'border-stone-200 dark:border-stone-800'
                     }`}
                   >
@@ -296,9 +322,9 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setDeliveryMode('pickup')}
-                    className={`min-h-[44px] p-3 rounded-xl border text-left flex items-center gap-2.5 text-xs font-semibold ${
+                    className={`min-h-[44px] p-3 rounded-xl border text-left flex items-center gap-2.5 text-xs font-semibold transition-colors ${
                       deliveryMode === 'pickup'
-                        ? 'border-[#0F766E] bg-teal-50/60 dark:bg-teal-950/30 text-[#0F766E]'
+                        ? 'border-[#0F766E] bg-teal-50/60 dark:bg-teal-950/30 text-[#0F766E] dark:text-teal-300'
                         : 'border-stone-200 dark:border-stone-800'
                     }`}
                   >
@@ -316,7 +342,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                         value={deliveryAddress}
                         onChange={(e) => setDeliveryAddress(e.target.value)}
                         placeholder="Lieu exact de livraison"
-                        className="w-full min-h-[44px] pl-8 pr-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs"
+                        className="w-full min-h-[44px] pl-8 pr-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
                       />
                     </div>
                     <input
@@ -324,25 +350,33 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                       value={deliveryCity}
                       onChange={(e) => setDeliveryCity(e.target.value)}
                       placeholder="Ville"
-                      className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100"
                     />
                   </div>
                 )}
               </div>
 
               {/* Promo Code & Loyalty */}
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <div className="flex gap-2">
                   <input
                     value={promoInput}
                     onChange={(e) => setPromoInput(e.target.value)}
                     placeholder="Code promo (ex: TERANGA15)"
-                    className="flex-1 min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs"
+                    className="flex-1 min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs text-stone-900 dark:text-stone-100 uppercase font-mono"
                   />
-                  {matchedPromo && (
-                    <span className="px-3 py-2 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-[#0F766E] text-xs font-mono font-semibold flex items-center">
+                  {matchedPromo ? (
+                    <span className="px-3 py-2 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-[#0F766E] dark:text-teal-300 text-xs font-mono font-semibold flex items-center">
                       -{matchedPromo.discountPercent}%
                     </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setPromoInput('TERANGA15')}
+                      className="min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 whitespace-nowrap"
+                    >
+                      Essayer TERANGA15
+                    </button>
                   )}
                 </div>
                 {currentUser && currentUser.loyaltyPoints >= 100 && (
@@ -376,10 +410,10 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                         key={pm.id}
                         type="button"
                         onClick={() => setPaymentMethod(pm.id as PaymentMethod)}
-                        className={`min-h-[44px] px-3 py-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                           active
-                            ? 'border-[#0F766E] bg-teal-50/60 dark:bg-teal-950/30 text-[#0F766E]'
-                            : 'border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                            ? 'border-[#0F766E] bg-teal-50/60 dark:bg-teal-950/30 text-[#0F766E] dark:text-teal-300'
+                            : 'border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -396,7 +430,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                     placeholder={
                       paymentMethod === 'card' ? '4532 •••• •••• 8891' : 'Numéro Mobile Money (+221 77...)'
                     }
-                    className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs font-mono"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs font-mono text-stone-900 dark:text-stone-100"
                   />
                 )}
               </div>
@@ -412,7 +446,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                   <span className="font-mono tabular-nums">{formatMoney(estimatedDeliveryFee, currency)}</span>
                 </div>
                 {(promoDiscount > 0 || pointsDiscount > 0) && (
-                  <div className="flex justify-between text-[#0F766E]">
+                  <div className="flex justify-between text-[#0F766E] dark:text-teal-400">
                     <span>Réductions appliquées</span>
                     <span className="font-mono tabular-nums">-{formatMoney(promoDiscount + pointsDiscount, currency)}</span>
                   </div>
@@ -426,7 +460,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 rounded-xl bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#0D655E] transition-colors disabled:opacity-50"
+                className="w-full min-h-[48px] py-3 rounded-xl bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#0D655E] active:scale-[0.99] transition-all disabled:opacity-50"
               >
                 {submitting ? 'Traitement en cours…' : `Confirmer & Payer (${formatMoney(grandTotal, currency)})`}
               </button>

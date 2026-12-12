@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, MapPin, Navigation, PackageCheck, Truck } from 'lucide-react';
+import { CheckCircle2, MapPin, Navigation, PackageCheck, Phone, Store, Truck } from 'lucide-react';
 import type { Currency, Order, UserProfile } from '../types';
 import { formatMoney } from '../i18n';
 import { apiFetch, safeJson } from '../utils/api';
@@ -35,7 +35,7 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
         <button
           type="button"
           onClick={onRequireAuth}
-          className="px-6 py-2.5 rounded-lg bg-[#0F766E] text-white text-sm font-semibold"
+          className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#0F766E] text-white text-sm font-semibold"
         >
           Accéder à l’inscription / connexion
         </button>
@@ -136,7 +136,7 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
           <button
             type="button"
             onClick={handleSwitchToDriver}
-            className="px-4 py-2 rounded-lg bg-[#0F766E] text-white text-xs font-semibold"
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0F766E] text-white text-xs font-semibold"
           >
             Activer mon profil Livreur
           </button>
@@ -144,21 +144,21 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
       </div>
 
       {feedback && (
-        <div className="p-3 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-xs text-[#0F766E] dark:text-teal-300">
+        <div className="p-3.5 rounded-xl bg-teal-50 dark:bg-teal-950/40 text-xs text-[#0F766E] dark:text-teal-300">
           {feedback}
         </div>
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-5 rounded-xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800">
+        <div className="p-5 rounded-2xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800">
           <p className="text-xs text-stone-500">Courses disponibles</p>
           <p className="text-2xl font-bold font-mono tabular-nums mt-1">{availableMissions.length}</p>
         </div>
-        <div className="p-5 rounded-xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800">
+        <div className="p-5 rounded-2xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800">
           <p className="text-xs text-stone-500">En cours de livraison</p>
           <p className="text-2xl font-bold font-mono tabular-nums mt-1">{myActiveDeliveries.length}</p>
         </div>
-        <div className="p-5 rounded-xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800">
+        <div className="p-5 rounded-2xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800">
           <p className="text-xs text-stone-500">Gains livraisons ({myCompleted.length})</p>
           <p className="text-2xl font-bold font-mono tabular-nums mt-1">{formatMoney(totalEarnings, currency)}</p>
         </div>
@@ -172,14 +172,14 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
             <span>Missions prêtes à enlever</span>
           </h2>
           {availableMissions.length === 0 ? (
-            <div className="p-6 rounded-xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 text-xs text-stone-500">
+            <div className="p-6 rounded-2xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 text-xs text-stone-500 leading-relaxed">
               Aucune nouvelle course prête pour le moment. Les commerçants envoient leurs colis ici dès qu’ils sont emballés.
             </div>
           ) : (
             availableMissions.map((ord) => (
               <div
                 key={ord.id}
-                className="p-5 rounded-xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 space-y-3"
+                className="p-5 rounded-2xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 space-y-3"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-mono font-bold text-sm">{ord.invoiceNumber}</span>
@@ -187,14 +187,29 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
                     +{formatMoney(ord.deliveryFee, currency)}
                   </span>
                 </div>
-                <div className="text-xs text-stone-600 dark:text-stone-400 space-y-1">
-                  <p>Enlèvement : <strong>{ord.shopName}</strong></p>
-                  <p className="flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5" /> Livraison : {ord.deliveryAddress}, {ord.deliveryCity}
+                <div className="text-xs text-stone-600 dark:text-stone-400 space-y-1.5">
+                  <p className="flex items-center gap-1.5">
+                    <Store className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                    <span>Enlèvement : <strong>{ord.shopName}</strong></span>
                   </p>
-                  <p>Client : {ord.clientName} ({ord.clientPhone})</p>
+                  <p className="flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+                    <span>Livraison : {ord.deliveryAddress}, {ord.deliveryCity}</span>
+                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Client : {ord.clientName}</span>
+                    {ord.clientPhone && (
+                      <a
+                        href={`tel:${ord.clientPhone}`}
+                        className="inline-flex items-center gap-1 text-[#0F766E] dark:text-teal-400 font-medium hover:underline"
+                      >
+                        <Phone className="w-3 h-3" />
+                        <span className="font-mono">{ord.clientPhone}</span>
+                      </a>
+                    )}
+                  </div>
                   {ord.paymentMethod === 'cash_on_delivery' && (
-                    <p className="text-[#C2410C] font-semibold">
+                    <p className="text-[#C2410C] dark:text-amber-400 font-semibold">
                       À encaisser à la livraison : {formatMoney(ord.totalAmount, currency)}
                     </p>
                   )}
@@ -202,7 +217,7 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => handleClaimDelivery(ord.id)}
-                  className="w-full min-h-[44px] py-2 rounded-lg bg-[#0F766E] text-white text-xs font-semibold hover:bg-[#0D655E]"
+                  className="w-full min-h-[44px] py-2 rounded-xl bg-[#0F766E] text-white text-xs font-semibold hover:bg-[#0D655E]"
                 >
                   Accepter la livraison
                 </button>
@@ -218,33 +233,38 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
             <span>Livraisons en cours & Confirmation</span>
           </h2>
           {myActiveDeliveries.length === 0 ? (
-            <div className="p-6 rounded-xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 text-xs text-stone-500">
+            <div className="p-6 rounded-2xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 text-xs text-stone-500 leading-relaxed">
               Acceptez une mission disponible pour démarrer le suivi et la confirmation client.
             </div>
           ) : (
             myActiveDeliveries.map((ord) => (
               <div
                 key={ord.id}
-                className="p-4 sm:p-5 rounded-xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 space-y-3"
+                className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 space-y-3"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-mono font-bold text-sm">{ord.invoiceNumber}</span>
-                  <span className="text-xs text-[#0F766E] font-semibold">En transit</span>
+                  <span className="text-xs text-[#0F766E] dark:text-teal-400 font-semibold">En transit</span>
                 </div>
-                <p className="text-xs text-stone-600 dark:text-stone-400">
-                  Client : {ord.clientName} · {ord.deliveryAddress} ({ord.clientPhone})
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 dark:text-stone-400">
+                  <span>{ord.clientName} · {ord.deliveryAddress}</span>
+                  {ord.clientPhone && (
+                    <a href={`tel:${ord.clientPhone}`} className="inline-flex items-center gap-1 text-[#0F766E] font-mono hover:underline">
+                      <Phone className="w-3 h-3" /> {ord.clientPhone}
+                    </a>
+                  )}
+                </div>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     value={pinInputs[ord.id] || ''}
                     onChange={(e) => setPinInputs((prev) => ({ ...prev, [ord.id]: e.target.value }))}
                     placeholder={`Code PIN client (ex: ${ord.deliveryCode})`}
-                    className="flex-1 min-h-[44px] px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs font-mono"
+                    className="flex-1 min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs font-mono text-stone-900 dark:text-stone-100"
                   />
                   <button
                     type="button"
                     onClick={() => handleConfirmDelivery(ord)}
-                    className="min-h-[44px] px-4 py-2 rounded-lg bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>Confirmer livraison</span>
