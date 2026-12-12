@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle2, MapPin, Navigation, PackageCheck, Truck } from 'lucide-react';
 import type { Currency, Order, UserProfile } from '../types';
 import { formatMoney } from '../i18n';
+import { safeJson } from '../utils/api';
 
 interface DriverWorkspaceProps {
   currentUser: UserProfile | null;
@@ -54,57 +55,69 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
   const totalEarnings = myCompleted.reduce((s, o) => s + o.deliveryFee, 0);
 
   const handleSwitchToDriver = async () => {
-    await fetch('/api/users/me', {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ role: 'driver' }),
-    });
-    onRefreshMarketplace();
+    try {
+      await fetch('/api/users/me', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ role: 'driver' }),
+      });
+      onRefreshMarketplace();
+    } catch {
+      setFeedback('Impossible de changer de profil.');
+    }
   };
 
   const handleClaimDelivery = async (orderId: string) => {
     setFeedback('');
-    const resp = await fetch(`/api/orders/${orderId}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ status: 'in_transit' }),
-    });
-    const data = await resp.json();
-    if (!resp.ok) {
-      setFeedback(data.error || 'Action refusée.');
-      return;
+    try {
+      const resp = await fetch(`/api/orders/${orderId}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ status: 'in_transit' }),
+      });
+      const data = await safeJson<{ error?: string }>(resp);
+      if (!resp.ok) {
+        setFeedback(data.error || 'Action refusée.');
+        return;
+      }
+      setFeedback('Course acceptée. Récupérez le colis en boutique.');
+      onRefreshMarketplace();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Action refusée.');
     }
-    setFeedback('Course acceptée. Récupérez le colis en boutique.');
-    onRefreshMarketplace();
   };
 
   const handleConfirmDelivery = async (order: Order) => {
     setFeedback('');
     const enteredPin = pinInputs[order.id] || '';
-    const resp = await fetch(`/api/orders/${order.id}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({
-        status: 'delivered',
-        deliveryCode: enteredPin || order.deliveryCode,
-      }),
-    });
-    const data = await resp.json();
-    if (!resp.ok) {
-      setFeedback(data.error || 'Code de confirmation invalide.');
-      return;
+    try {
+      const resp = await fetch(`/api/orders/${order.id}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          status: 'delivered',
+          deliveryCode: enteredPin || order.deliveryCode,
+        }),
+      });
+      const data = await safeJson<{ error?: string }>(resp);
+      if (!resp.ok) {
+        setFeedback(data.error || 'Code de confirmation invalide.');
+        return;
+      }
+      setFeedback(`Livraison ${order.invoiceNumber} confirmée !`);
+      onRefreshMarketplace();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Erreur de confirmation.');
     }
-    setFeedback(`Livraison ${order.invoiceNumber} confirmée !`);
-    onRefreshMarketplace();
   };
 
   return (

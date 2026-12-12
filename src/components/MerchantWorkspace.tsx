@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, Check, Edit3, Megaphone, Package, Plus, Store, Trash2, X } from 'lucide-react';
 import {
   type BusinessCategory,
@@ -12,6 +12,7 @@ import {
   type UserProfile,
 } from '../types';
 import { formatMoney } from '../i18n';
+import { safeJson } from '../utils/api';
 import { MediaFallback } from './MediaFallback';
 
 interface MerchantWorkspaceProps {
@@ -71,6 +72,19 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
   const [shopBanner, setShopBanner] = useState(activeShop?.bannerUrl || './src/assets/images/hero_marketplace_showcase_1797006195270.jpg');
   const [salesMode, setSalesMode] = useState<'retail' | 'wholesale' | 'both'>(activeShop?.salesMode || 'both');
 
+  useEffect(() => {
+    if (activeShop) {
+      setShopName(activeShop.name);
+      setShopCategory(activeShop.category);
+      setShopCity(activeShop.city);
+      setShopAddress(activeShop.address);
+      setShopDesc(activeShop.description);
+      setShopLogo(activeShop.logoUrl);
+      setShopBanner(activeShop.bannerUrl);
+      setSalesMode(activeShop.salesMode);
+    }
+  }, [activeShop?.id]);
+
   // Product form
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [prodName, setProdName] = useState('');
@@ -119,32 +133,36 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
   const handleSaveShop = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback('');
-    const endpoint = activeShop ? `/api/shops/${activeShop.id}` : '/api/shops';
-    const method = activeShop ? 'PATCH' : 'POST';
-    const resp = await fetch(endpoint, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({
-        name: shopName,
-        category: shopCategory,
-        city: shopCity,
-        address: shopAddress,
-        description: shopDesc,
-        logoUrl: shopLogo,
-        bannerUrl: shopBanner,
-        salesMode,
-      }),
-    });
-    const data = await resp.json();
-    if (!resp.ok) {
-      setFeedback(data.error || 'Erreur lors de la sauvegarde.');
-      return;
+    try {
+      const endpoint = activeShop ? `/api/shops/${activeShop.id}` : '/api/shops';
+      const method = activeShop ? 'PATCH' : 'POST';
+      const resp = await fetch(endpoint, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          name: shopName,
+          category: shopCategory,
+          city: shopCity,
+          address: shopAddress,
+          description: shopDesc,
+          logoUrl: shopLogo,
+          bannerUrl: shopBanner,
+          salesMode,
+        }),
+      });
+      const data = await safeJson<{ error?: string }>(resp);
+      if (!resp.ok) {
+        setFeedback(data.error || 'Erreur lors de la sauvegarde.');
+        return;
+      }
+      setFeedback('Boutique enregistrée avec succès.');
+      onRefreshMarketplace();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde.');
     }
-    setFeedback('Boutique enregistrée avec succès.');
-    onRefreshMarketplace();
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
@@ -154,109 +172,133 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
       return;
     }
     setFeedback('');
-    const endpoint = editingProductId ? `/api/products/${editingProductId}` : '/api/products';
-    const method = editingProductId ? 'PATCH' : 'POST';
-    const resp = await fetch(endpoint, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({
-        shopId: activeShop.id,
-        name: prodName,
-        description: prodDesc,
-        category: activeShop.category,
-        price: Number(prodPrice),
-        promoPrice: prodPromo ? Number(prodPromo) : 0,
-        wholesalePrice: prodWholesale ? Number(prodWholesale) : 0,
-        wholesaleMinQty: Number(prodWholesaleQty) || 5,
-        stock: Number(prodStock),
-        imageUrl: prodImage,
-        videoUrl: prodVideo,
-        negotiable: prodNegotiable,
-        isDealOfDay: prodDeal,
-      }),
-    });
-    const data = await resp.json();
-    if (!resp.ok) {
-      setFeedback(data.error || 'Erreur produit.');
-      return;
+    try {
+      const endpoint = editingProductId ? `/api/products/${editingProductId}` : '/api/products';
+      const method = editingProductId ? 'PATCH' : 'POST';
+      const resp = await fetch(endpoint, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          shopId: activeShop.id,
+          name: prodName,
+          description: prodDesc,
+          category: activeShop.category,
+          price: Number(prodPrice),
+          promoPrice: prodPromo ? Number(prodPromo) : 0,
+          wholesalePrice: prodWholesale ? Number(prodWholesale) : 0,
+          wholesaleMinQty: Number(prodWholesaleQty) || 5,
+          stock: Number(prodStock),
+          imageUrl: prodImage,
+          videoUrl: prodVideo,
+          negotiable: prodNegotiable,
+          isDealOfDay: prodDeal,
+        }),
+      });
+      const data = await safeJson<{ error?: string }>(resp);
+      if (!resp.ok) {
+        setFeedback(data.error || 'Erreur produit.');
+        return;
+      }
+      setEditingProductId(null);
+      setProdName('');
+      setProdDesc('');
+      setProdPrice('');
+      setProdPromo('');
+      setProdWholesale('');
+      setFeedback('Catalogue mis à jour.');
+      onRefreshMarketplace();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Erreur produit.');
     }
-    setEditingProductId(null);
-    setProdName('');
-    setProdDesc('');
-    setProdPrice('');
-    setProdPromo('');
-    setProdWholesale('');
-    setFeedback('Catalogue mis à jour.');
-    onRefreshMarketplace();
   };
 
   const handleDeleteProduct = async (id: string) => {
-    await fetch(`/api/products/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${authToken}` },
-    });
-    onRefreshMarketplace();
+    try {
+      await fetch(`/api/products/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      onRefreshMarketplace();
+    } catch {
+      setFeedback('Impossible de supprimer ce produit.');
+    }
   };
 
   const handleOrderStatus = async (orderId: string, status: OrderStatus) => {
-    await fetch(`/api/orders/${orderId}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ status }),
-    });
-    onRefreshMarketplace();
+    try {
+      await fetch(`/api/orders/${orderId}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ status }),
+      });
+      onRefreshMarketplace();
+    } catch {
+      setFeedback('Mise à jour de commande impossible.');
+    }
   };
 
   const handleToggleSponsored = async () => {
     if (!activeShop) return;
-    await fetch(`/api/shops/${activeShop.id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ isSponsored: !activeShop.isSponsored }),
-    });
-    onRefreshMarketplace();
+    try {
+      await fetch(`/api/shops/${activeShop.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ isSponsored: !activeShop.isSponsored }),
+      });
+      onRefreshMarketplace();
+    } catch {
+      setFeedback('Impossible de modifier la campagne.');
+    }
   };
 
   const handleCreatePromo = async (e: React.FormEvent) => {
     e.preventDefault();
-    const resp = await fetch('/api/promos', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({
-        code: promoCode,
-        discountPercent: Number(promoPct),
-        shopId: activeShop?.id,
-      }),
-    });
-    if (resp.ok) {
-      setPromoCode('');
-      setFeedback('Code promotionnel activé.');
-      onRefreshMarketplace();
+    try {
+      const resp = await fetch('/api/promos', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          code: promoCode,
+          discountPercent: Number(promoPct),
+          shopId: activeShop?.id,
+        }),
+      });
+      if (resp.ok) {
+        setPromoCode('');
+        setFeedback('Code promotionnel activé.');
+        onRefreshMarketplace();
+      }
+    } catch {
+      setFeedback('Impossible de créer le code promo.');
     }
   };
 
   const handleReturnDecision = async (retId: string, status: 'approved' | 'refunded' | 'rejected') => {
-    await fetch(`/api/returns/${retId}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ status }),
-    });
-    onRefreshMarketplace();
+    try {
+      await fetch(`/api/returns/${retId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ status }),
+      });
+      onRefreshMarketplace();
+    } catch {
+      setFeedback('Action impossible.');
+    }
   };
 
   return (

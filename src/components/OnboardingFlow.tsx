@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, MapPin, ShieldCheck, Store, Truck, User } from 'lucide-react';
 import { BUSINESS_CATEGORIES, type Language, type Product, type Shop, type UserProfile, type UserRole } from '../types';
 import { persistProfileToFirestore, signInWithGoogle } from '../firebase';
+import { safeJson } from '../utils/api';
 
 interface OnboardingFlowProps {
   language: Language;
   initialStep?: 1 | 2;
   currentUser: UserProfile | null;
+  authToken?: string;
   onAuthenticated: (token: string, user: UserProfile) => void;
   onShopAndProductCreated: (shop: Shop, product?: Product) => void;
   onSkipToMarketplace: () => void;
@@ -16,11 +18,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   language,
   initialStep = 1,
   currentUser,
+  authToken = '',
   onAuthenticated,
   onShopAndProductCreated,
   onSkipToMarketplace,
 }) => {
   const [page, setPage] = useState<1 | 2>(initialStep);
+
+  useEffect(() => {
+    setPage(initialStep);
+  }, [initialStep]);
   const [authMode, setAuthMode] = useState<'register' | 'login' | 'forgot'>('register');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -76,15 +83,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     );
   };
 
-  const parseApiJson = async (resp: Response) => {
-    const contentType = resp.headers.get('content-type') || '';
-    if (!contentType.includes('application/json')) {
-      throw new Error(
-        'Le serveur backend n’est pas disponible sur cet hébergement statique. Cliquez sur « Explorer la marketplace » pour parcourir les boutiques.'
-      );
-    }
-    return resp.json();
-  };
+  const parseApiJson = (resp: Response) => safeJson<any>(resp);
 
   const handleGoogleOnboarding = async () => {
     setError('');
@@ -234,7 +233,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const handleCompletePage2 = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const activeToken = sessionToken;
+    const activeToken = sessionToken || authToken;
     if (!activeToken && !currentUser) {
       onSkipToMarketplace();
       return;
@@ -249,7 +248,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             Authorization: `Bearer ${activeToken}`,
           },
           body: JSON.stringify({
-            name: shopName.trim() || `Boutique ${firstName || 'COM'}`,
+            name: shopName.trim() || `Boutique ${firstName || currentUser?.firstName || 'COM'}`,
             category: shopCategory,
             description: shopDesc.trim() || 'Boutique officielle sur COM.COMMERCE',
             city,
@@ -304,7 +303,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             driverZone,
           }),
         });
-        const uData = await uResp.json();
+        const uData = await parseApiJson(uResp);
         if (uResp.ok) onAuthenticated(activeToken, uData.user);
       }
 

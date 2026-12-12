@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, CreditCard, MapPin, Minus, Plus, Smartphone, Store, Trash2, Truck, X } from 'lucide-react';
 import type {
   Currency,
@@ -11,6 +11,7 @@ import type {
   UserProfile,
 } from '../types';
 import { computeDistanceKm, formatMoney } from '../i18n';
+import { safeJson } from '../utils/api';
 
 export interface CartEntry {
   product: Product;
@@ -60,6 +61,14 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [confirmedOrders, setConfirmedOrders] = useState<Order[]>([]);
+
+  useEffect(() => {
+    if (currentUser) {
+      if (currentUser.address) setDeliveryAddress(currentUser.address);
+      if (currentUser.city) setDeliveryCity(currentUser.city);
+      if (currentUser.phone) setPaymentPhone(currentUser.phone);
+    }
+  }, [currentUser?.uid]);
 
   const shopMap = useMemo(() => new Map(shops.map((s) => [s.id, s])), [shops]);
 
@@ -134,7 +143,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
           useLoyaltyPoints: usePoints,
         }),
       });
-      const data = await resp.json();
+      const data = await safeJson<{ error?: string; orders: Order[]; loyaltyPoints: number }>(resp);
       if (!resp.ok) throw new Error(data.error || 'Commande refusée.');
       setConfirmedOrders(data.orders);
       onOrdersCreated(data.orders, data.loyaltyPoints);

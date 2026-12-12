@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Package } from 'lucide-react';
 
 interface MediaFallbackProps {
@@ -11,6 +11,10 @@ interface MediaFallbackProps {
 export const MediaFallback: React.FC<MediaFallbackProps> = ({ src, alt, className = '', label }) => {
   const [failed, setFailed] = useState(false);
   const normalizedSrc = src?.startsWith('/src/assets/') ? `.${src}` : src;
+
+  useEffect(() => {
+    setFailed(false);
+  }, [normalizedSrc]);
 
   if (!normalizedSrc || failed) {
     return (

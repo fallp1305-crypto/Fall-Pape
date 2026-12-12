@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, ImagePlus, MessageSquare, Send, Tag, X } from 'lucide-react';
 import type { Conversation, Currency, Product, UserProfile } from '../types';
 import { formatMoney } from '../i18n';
@@ -50,6 +50,19 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
   const [selectedOfferProdId, setSelectedOfferProdId] = useState(
     negotiateProduct?.id || shopNegotiableProducts[0]?.id || ''
   );
+
+  useEffect(() => {
+    if (activeConversationId) {
+      setMobileShowThread(true);
+    }
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    if (negotiateProduct) {
+      setShowOfferBox(true);
+      setSelectedOfferProdId(negotiateProduct.id);
+    }
+  }, [negotiateProduct]);
 
   if (!currentUser || !authToken) {
     return (
@@ -116,15 +129,19 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
 
   const handleOfferDecision = async (msgId: string, status: 'accepted' | 'rejected') => {
     if (!activeConv) return;
-    await fetch(`/api/conversations/${activeConv.id}/offers/${msgId}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ status }),
-    });
-    onRefreshMarketplace();
+    try {
+      await fetch(`/api/conversations/${activeConv.id}/offers/${msgId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ status }),
+      });
+      onRefreshMarketplace();
+    } catch {
+      // Ignore network error
+    }
   };
 
   return (

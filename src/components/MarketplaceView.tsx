@@ -22,6 +22,7 @@ import {
   type UserProfile,
 } from '../types';
 import { computeDistanceKm, formatMoney, TRANSLATIONS } from '../i18n';
+import { safeJson } from '../utils/api';
 import { MediaFallback } from './MediaFallback';
 
 interface MarketplaceViewProps {
@@ -169,7 +170,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           comment: reviewComment,
         }),
       });
-      const data = await resp.json();
+      const data = await safeJson<{ error?: string; review: Review }>(resp);
       if (!resp.ok) throw new Error(data.error || 'Erreur');
       onReviewAdded(data.review);
       setReviewComment('');
@@ -182,19 +183,23 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reportTarget || !authToken) return;
-    await fetch('/api/reports', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({
-        targetId: reportTarget.id,
-        targetName: reportTarget.name,
-        targetType: reportTarget.type,
-        reason: reportReason,
-      }),
-    });
+    try {
+      await fetch('/api/reports', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          targetId: reportTarget.id,
+          targetName: reportTarget.name,
+          targetType: reportTarget.type,
+          reason: reportReason,
+        }),
+      });
+    } catch {
+      // Ignore network error
+    }
     setReportTarget(null);
     setReportReason('');
   };

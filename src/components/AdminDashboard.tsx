@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Ban, CheckCircle, ShieldAlert, Store, Users } from 'lucide-react';
 import type { BusinessCategory, Currency, Order, ReportItem, Shop, UserProfile } from '../types';
 import { formatMoney } from '../i18n';
+import { safeJson } from '../utils/api';
 
 interface AdminDashboardProps {
   currentUser: UserProfile | null;
@@ -41,7 +42,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const resp = await fetch('/api/admin/overview', {
         headers: { Authorization: `Bearer ${authToken}` },
       });
-      const json = await resp.json();
+      const json = await safeJson<AdminOverview & { error?: string }>(resp);
       if (!resp.ok) throw new Error(json.error || 'Accès refusé.');
       setData(json);
     } catch (err) {
@@ -74,56 +75,72 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }
 
   const toggleUserStatus = async (user: UserProfile) => {
-    await fetch(`/api/admin/users/${user.uid}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ status: user.status === 'active' ? 'suspended' : 'active' }),
-    });
-    loadAdmin();
+    try {
+      await fetch(`/api/admin/users/${user.uid}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ status: user.status === 'active' ? 'suspended' : 'active' }),
+      });
+      loadAdmin();
+    } catch {
+      setError('Erreur lors de la mise à jour utilisateur.');
+    }
   };
 
   const updateShop = async (shop: Shop, patch: Partial<Shop>) => {
-    await fetch(`/api/admin/shops/${shop.id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify(patch),
-    });
-    loadAdmin();
-    onRefreshMarketplace();
+    try {
+      await fetch(`/api/admin/shops/${shop.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify(patch),
+      });
+      loadAdmin();
+      onRefreshMarketplace();
+    } catch {
+      setError('Erreur lors de la mise à jour boutique.');
+    }
   };
 
   const resolveReport = async (repId: string, status: 'resolved' | 'dismissed') => {
-    await fetch(`/api/admin/reports/${repId}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ status }),
-    });
-    loadAdmin();
+    try {
+      await fetch(`/api/admin/reports/${repId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ status }),
+      });
+      loadAdmin();
+    } catch {
+      setError('Erreur lors du traitement du signalement.');
+    }
   };
 
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCatFr.trim()) return;
-    await fetch('/api/admin/categories', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ labelFr: newCatFr }),
-    });
-    setNewCatFr('');
-    loadAdmin();
-    onRefreshMarketplace();
+    try {
+      await fetch('/api/admin/categories', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ labelFr: newCatFr }),
+      });
+      setNewCatFr('');
+      loadAdmin();
+      onRefreshMarketplace();
+    } catch {
+      setError('Erreur lors de l’ajout de la catégorie.');
+    }
   };
 
   return (

@@ -23,6 +23,7 @@ import {
   STATIC_FALLBACK_PROMOS,
   STATIC_FALLBACK_SHOPS,
 } from './staticFallback';
+import { safeJson } from './utils/api';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OnboardingFlow } from './components/OnboardingFlow';
 import { MarketplaceView } from './components/MarketplaceView';
@@ -240,20 +241,24 @@ export default function App() {
       setActiveSection('onboarding');
       return;
     }
-    const resp = await fetch('/api/conversations', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ shopId: shop.id }),
-    });
-    const data = await resp.json();
-    if (resp.ok) {
-      setActiveConvId(data.conversation.id);
-      setNegotiateProd(product || null);
-      await fetchMarketplace();
-      setActiveSection('messages');
+    try {
+      const resp = await fetch('/api/conversations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ shopId: shop.id }),
+      });
+      const data = await safeJson<{ conversation: Conversation }>(resp);
+      if (resp.ok) {
+        setActiveConvId(data.conversation.id);
+        setNegotiateProd(product || null);
+        await fetchMarketplace();
+        setActiveSection('messages');
+      }
+    } catch {
+      // Ignore if backend unavailable in static preview
     }
   };
 
@@ -356,13 +361,17 @@ export default function App() {
                             key={n.id}
                             onClick={async () => {
                               if (!n.read && authToken) {
-                                await fetch(`/api/notifications/${n.id}/read`, {
-                                  method: 'PATCH',
-                                  headers: { Authorization: `Bearer ${authToken}` },
-                                });
-                                setNotifications((prev) =>
-                                  prev.map((item) => (item.id === n.id ? { ...item, read: true } : item))
-                                );
+                                try {
+                                  await fetch(`/api/notifications/${n.id}/read`, {
+                                    method: 'PATCH',
+                                    headers: { Authorization: `Bearer ${authToken}` },
+                                  });
+                                  setNotifications((prev) =>
+                                    prev.map((item) => (item.id === n.id ? { ...item, read: true } : item))
+                                  );
+                                } catch {
+                                  // Ignore network error
+                                }
                               }
                             }}
                             className={`py-2 cursor-pointer ${n.read ? 'opacity-60' : 'font-medium'}`}
@@ -603,6 +612,7 @@ export default function App() {
               language={language}
               initialStep={onboardingStep}
               currentUser={currentUser}
+              authToken={authToken}
               onAuthenticated={handleAuthenticated}
               onShopAndProductCreated={() => {
                 fetchMarketplace();

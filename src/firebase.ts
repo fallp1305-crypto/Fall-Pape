@@ -1,6 +1,6 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, type Auth } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore, serverTimestamp, setDoc, type Firestore } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, getFirestore, serverTimestamp, setDoc, updateDoc, type Firestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import type { UserProfile } from './types';
 
@@ -71,10 +71,10 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 export async function testFirestoreConnection(): Promise<void> {
   if (!db) return;
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await getDocFromServer(doc(db, 'publicProfiles', 'healthcheck'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Veuillez vérifier votre configuration Firebase.');
+      console.warn('Mode hors ligne : vérification Firestore différée.');
     }
   }
 }
@@ -94,11 +94,13 @@ export async function signOutFirebase() {
 
 export async function persistProfileToFirestore(profile: UserProfile) {
   if (!db || !auth?.currentUser || auth.currentUser.uid !== profile.uid) return;
-  const userPath = `users/${profile.uid}`;
+  const userRef = doc(db, 'users', profile.uid);
+  const publicRef = doc(db, 'publicProfiles', profile.uid);
+  const safeRole = profile.role === 'admin' ? 'client' : profile.role;
   try {
-    await setDoc(
-      doc(db, 'users', profile.uid),
-      {
+    const existingUser = await getDoc(userRef);
+    if (!existingUser.exists()) {
+      await setDoc(userRef, {
         uid: profile.uid,
         firstName: profile.firstName,
         lastName: profile.lastName,
@@ -108,7 +110,7 @@ export async function persistProfileToFirestore(profile: UserProfile) {
         city: profile.city,
         lat: profile.lat,
         lng: profile.lng,
-        role: profile.role === 'admin' ? 'client' : profile.role,
+        role: safeRole,
         photoUrl: profile.photoUrl,
         loyaltyPoints: 0,
         status: 'active',
@@ -117,27 +119,45 @@ export async function persistProfileToFirestore(profile: UserProfile) {
         preferredCurrency: profile.preferredCurrency,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+      });
+    } else {
+      await updateDoc(userRef, {
+        firstName: profile.firstName,
+        lastName: profile.lastName,
+        phone: profile.phone,
+        address: profile.address,
+        city: profile.city,
+        lat: profile.lat,
+        lng: profile.lng,
+        role: safeRole,
+        photoUrl: profile.photoUrl,
+        onboardingCompleted: profile.onboardingCompleted,
+        preferredLanguage: profile.preferredLanguage,
+        preferredCurrency: profile.preferredCurrency,
+        updatedAt: serverTimestamp(),
+      });
+    }
 
-    await setDoc(
-      doc(db, 'publicProfiles', profile.uid),
-      {
+    const existingPublic = await getDoc(publicRef);
+    if (!existingPublic.exists()) {
+      await setDoc(publicRef, {
         uid: profile.uid,
         displayName: `${profile.firstName} ${profile.lastName}`,
         photoUrl: profile.photoUrl,
-        role: profile.role === 'admin' ? 'client' : profile.role,
+        role: safeRole,
         city: profile.city,
         updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-  } catch (error) {
-    // Log structured context cleanly without breaking local onboarding flow if email isn't verified yet
-    console.warn('Firestore profile sync note:', error);
-    if (error instanceof Error && error.message.includes('Missing or insufficient permissions')) {
-      handleFirestoreError(error, OperationType.WRITE, userPath);
+      });
+    } else {
+      await updateDoc(publicRef, {
+        displayName: `${profile.firstName} ${profile.lastName}`,
+        photoUrl: profile.photoUrl,
+        role: safeRole,
+        city: profile.city,
+        updatedAt: serverTimestamp(),
+      });
     }
+  } catch (error) {
+    console.warn('Firestore profile sync note:', error);
   }
 }

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Award, FileText, Printer, RotateCcw, User, X } from 'lucide-react';
 import type { Currency, Order, ReturnRequest, UserProfile } from '../types';
 import { formatMoney } from '../i18n';
+import { safeJson } from '../utils/api';
 
 interface OrdersAndProfileViewProps {
   currentUser: UserProfile | null;
@@ -37,6 +38,17 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
   const [photoUrl, setPhotoUrl] = useState(currentUser?.photoUrl || '');
   const [savedMsg, setSavedMsg] = useState('');
 
+  useEffect(() => {
+    if (currentUser) {
+      setFirstName(currentUser.firstName);
+      setLastName(currentUser.lastName);
+      setPhone(currentUser.phone);
+      setAddress(currentUser.address);
+      setCity(currentUser.city);
+      setPhotoUrl(currentUser.photoUrl);
+    }
+  }, [currentUser?.uid]);
+
   if (!currentUser || !authToken) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-12 text-center space-y-4">
@@ -61,36 +73,44 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavedMsg('');
-    const resp = await fetch('/api/users/me', {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ firstName, lastName, phone, address, city, photoUrl }),
-    });
-    const data = await resp.json();
-    if (resp.ok) {
-      onUserUpdated(data.user);
-      setSavedMsg('Profil mis à jour.');
+    try {
+      const resp = await fetch('/api/users/me', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ firstName, lastName, phone, address, city, photoUrl }),
+      });
+      const data = await safeJson<{ user: UserProfile }>(resp);
+      if (resp.ok) {
+        onUserUpdated(data.user);
+        setSavedMsg('Profil mis à jour.');
+      }
+    } catch (err) {
+      setSavedMsg(err instanceof Error ? err.message : 'Erreur de mise à jour.');
     }
   };
 
   const handleSubmitReturn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!returnOrder) return;
-    const resp = await fetch('/api/returns', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ orderId: returnOrder.id, reason: returnReason }),
-    });
-    if (resp.ok) {
-      setReturnOrder(null);
-      setReturnReason('');
-      onRefreshMarketplace();
+    try {
+      const resp = await fetch('/api/returns', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ orderId: returnOrder.id, reason: returnReason }),
+      });
+      if (resp.ok) {
+        setReturnOrder(null);
+        setReturnReason('');
+        onRefreshMarketplace();
+      }
+    } catch {
+      setSavedMsg('Impossible d’envoyer la demande.');
     }
   };
 
