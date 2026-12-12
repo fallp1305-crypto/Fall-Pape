@@ -17,5 +17,19 @@
   <body class="bg-[#FAF9F7] text-[#111827] dark:bg-[#0B0F14] dark:text-[#F3F4F6] antialiased selection:bg-[#0F766E]/20">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      if (window.location.hostname.endsWith('github.io')) {
+        window.setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && root.childElementCount === 0) {
+            root.innerHTML =
+              '<div style="max-width:560px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif;background:#fff;border:1px solid #e5e7eb;border-radius:12px;color:#111827">' +
+              '<h2 style="margin:0 0 8px;font-size:18px">COM.COMMERCE — Configuration GitHub Pages requise</h2>' +
+              '<p style="margin:0;font-size:14px;line-height:1.5;color:#4b5563">GitHub Pages sert les fichiers sources bruts au lieu du site compilé. Dans votre dépôt GitHub, ouvrez <strong>Settings → Pages → Source</strong> et sélectionnez <strong>GitHub Actions</strong> pour activer la compilation automatique.</p>' +
+              '</div>';
+          }
+        }, 2500);
+      }
+    </script>
   </body>
 </html>
