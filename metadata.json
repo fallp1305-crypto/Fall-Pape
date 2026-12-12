@@ -1,0 +1,6 @@
+{
+  "name": "COM.COMMERCE",
+  "description": "Plateforme e-commerce universelle et logistique multi-commerçants avec espace client, espace commercial, espace livreur, messagerie temps réel, paiements locaux et tableau de bord administrateur.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

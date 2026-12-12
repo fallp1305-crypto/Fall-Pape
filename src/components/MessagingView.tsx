@@ -1,0 +1,350 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowLeft, Check, ImagePlus, MessageSquare, Send, Tag, X } from 'lucide-react';
+import type { Conversation, Currency, Product, UserProfile } from '../types';
+import { formatMoney } from '../i18n';
+
+interface MessagingViewProps {
+  currentUser: UserProfile | null;
+  authToken: string;
+  currency: Currency;
+  conversations: Conversation[];
+  products: Product[];
+  activeConversationId: string | null;
+  negotiateProduct: Product | null;
+  onSelectConversation: (id: string) => void;
+  onAddNegotiatedToCart: (product: Product, negotiatedPrice: number) => void;
+  onRequireAuth: () => void;
+  onRefreshMarketplace: () => void;
+}
+
+export const MessagingView: React.FC<MessagingViewProps> = ({
+  currentUser,
+  authToken,
+  currency,
+  conversations,
+  products,
+  activeConversationId,
+  negotiateProduct,
+  onSelectConversation,
+  onAddNegotiatedToCart,
+  onRequireAuth,
+  onRefreshMarketplace,
+}) => {
+  const [messageText, setMessageText] = useState('');
+  const [imagePreview, setImagePreview] = useState('');
+  const [offerPriceInput, setOfferPriceInput] = useState('');
+  const [showOfferBox, setShowOfferBox] = useState(Boolean(negotiateProduct));
+  const [sending, setSending] = useState(false);
+  const [mobileShowThread, setMobileShowThread] = useState(Boolean(activeConversationId));
+
+  const activeConv = useMemo(
+    () => conversations.find((c) => c.id === activeConversationId) || conversations[0] || null,
+    [conversations, activeConversationId]
+  );
+
+  const shopNegotiableProducts = useMemo(() => {
+    if (!activeConv) return [];
+    return products.filter((p) => p.shopId === activeConv.shopId && p.negotiable);
+  }, [products, activeConv]);
+
+  const [selectedOfferProdId, setSelectedOfferProdId] = useState(
+    negotiateProduct?.id || shopNegotiableProducts[0]?.id || ''
+  );
+
+  if (!currentUser || !authToken) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-12 text-center space-y-4">
+        <MessageSquare className="w-10 h-10 mx-auto text-[#0F766E]" />
+        <h2 className="text-2xl font-bold">Messagerie & Négociation directe</h2>
+        <p className="text-sm text-stone-600 dark:text-stone-400">
+          Connectez-vous pour discuter avec les commerçants, envoyer des photos et négocier vos prix en temps réel.
+        </p>
+        <button
+          type="button"
+          onClick={onRequireAuth}
+          className="px-6 py-2.5 rounded-lg bg-[#0F766E] text-white text-sm font-semibold"
+        >
+          Se connecter
+        </button>
+      </div>
+    );
+  }
+
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImagePreview(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeConv) return;
+    setSending(true);
+    try {
+      const offerPrice = showOfferBox && offerPriceInput ? Number(offerPriceInput) : undefined;
+      const targetProdId = selectedOfferProdId || negotiateProduct?.id || shopNegotiableProducts[0]?.id;
+      const resp = await fetch(`/api/conversations/${activeConv.id}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          text: messageText,
+          imageUrl: imagePreview || undefined,
+          offerPrice,
+          offerProductId: offerPrice ? targetProdId : undefined,
+        }),
+      });
+      if (resp.ok) {
+        setMessageText('');
+        setImagePreview('');
+        setOfferPriceInput('');
+        setShowOfferBox(false);
+        onRefreshMarketplace();
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleOfferDecision = async (msgId: string, status: 'accepted' | 'rejected') => {
+    if (!activeConv) return;
+    await fetch(`/api/conversations/${activeConv.id}/offers/${msgId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ status }),
+    });
+    onRefreshMarketplace();
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <div className="bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[70vh] md:min-h-[560px]">
+        {/* Conversations Sidebar */}
+        <aside className={`${mobileShowThread && activeConv ? 'hidden md:flex' : 'flex'} md:col-span-4 border-b md:border-b-0 md:border-r border-stone-200 dark:border-stone-800 flex-col`}>
+          <div className="p-4 border-b border-stone-200 dark:border-stone-800">
+            <h2 className="text-base font-bold">Conversations ({conversations.length})</h2>
+            <p className="text-xs text-stone-500">Discussions clients & négociations</p>
+          </div>
+          <div className="divide-y divide-stone-100 dark:divide-stone-800 overflow-y-auto flex-1">
+            {conversations.length === 0 ? (
+              <p className="p-6 text-xs text-stone-500">
+                Aucune conversation active. Cliquez sur « Discuter » depuis une boutique ou un produit.
+              </p>
+            ) : (
+              conversations.map((conv) => {
+                const isSelected = activeConv?.id === conv.id;
+                const peerName = conv.clientId === currentUser.uid ? conv.shopName : conv.clientName;
+                return (
+                  <button
+                    key={conv.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectConversation(conv.id);
+                      setMobileShowThread(true);
+                    }}
+                    className={`w-full min-h-[56px] text-left p-4 transition-colors ${
+                      isSelected
+                        ? 'bg-teal-50/60 dark:bg-teal-950/30'
+                        : 'hover:bg-stone-50 dark:hover:bg-stone-900/40'
+                    }`}
+                  >
+                    <p className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">{peerName}</p>
+                    <p className="text-xs text-stone-500 truncate mt-0.5">{conv.lastMessage || 'Nouvelle discussion'}</p>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        {/* Active Chat Thread */}
+        <div className={`${!mobileShowThread && activeConv ? 'hidden md:flex' : 'flex'} md:col-span-8 flex-col justify-between`}>
+          {!activeConv ? (
+            <div className="flex-1 flex items-center justify-center p-8 text-xs text-stone-500">
+              Sélectionnez une discussion pour afficher les messages.
+            </div>
+          ) : (
+            <>
+              <div className="p-4 border-b border-stone-200 dark:border-stone-800 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setMobileShowThread(false)}
+                    aria-label="Retour aux conversations"
+                    className="md:hidden min-h-[40px] min-w-[40px] -ml-2 rounded-lg flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800"
+                  >
+                    <ArrowLeft className="w-5 h-5" />
+                  </button>
+                  <div>
+                    <h3 className="text-sm font-bold">
+                      {activeConv.clientId === currentUser.uid ? activeConv.shopName : activeConv.clientName}
+                    </h3>
+                    <p className="text-xs text-stone-500">Messagerie instantanée chiffrée</p>
+                  </div>
+                </div>
+                {shopNegotiableProducts.length > 0 && activeConv.clientId === currentUser.uid && (
+                  <button
+                    type="button"
+                    onClick={() => setShowOfferBox((v) => !v)}
+                    className="px-3 py-1.5 rounded-lg border border-[#0F766E] text-[#0F766E] dark:text-teal-400 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Tag className="w-3.5 h-3.5" />
+                    <span>Proposer un prix</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex-1 p-4 space-y-3 overflow-y-auto max-h-[400px]">
+                {activeConv.messages.map((msg) => {
+                  const isMine = msg.senderId === currentUser.uid;
+                  const linkedProduct = msg.offerProductId
+                    ? products.find((p) => p.id === msg.offerProductId)
+                    : undefined;
+                  return (
+                    <div key={msg.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
+                      <div
+                        className={`max-w-[80%] rounded-xl p-3 space-y-2 text-xs ${
+                          isMine
+                            ? 'bg-[#0F766E] text-white'
+                            : 'bg-stone-100 dark:bg-stone-800 text-stone-900 dark:text-stone-100'
+                        }`}
+                      >
+                        <p className="font-semibold opacity-80 text-[11px]">{msg.senderName}</p>
+                        {msg.imageUrl && (
+                          <img
+                            src={msg.imageUrl}
+                            alt="Pièce jointe"
+                            className="rounded-lg max-h-48 object-cover"
+                          />
+                        )}
+                        <p className="leading-relaxed">{msg.text}</p>
+
+                        {msg.offerPrice && (
+                          <div
+                            className={`p-2.5 rounded-lg border ${
+                              isMine
+                                ? 'bg-black/15 border-white/20'
+                                : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700'
+                            } space-y-2`}
+                          >
+                            <p className="font-bold font-mono tabular-nums">
+                              Offre : {formatMoney(msg.offerPrice, currency)}
+                              {msg.offerProductName ? ` · ${msg.offerProductName}` : ''}
+                            </p>
+                            <p className="text-[11px] opacity-80">
+                              Statut :{' '}
+                              {msg.offerStatus === 'accepted'
+                                ? 'Acceptée'
+                                : msg.offerStatus === 'rejected'
+                                ? 'Refusée'
+                                : 'En attente'}
+                            </p>
+                            {msg.offerStatus === 'pending' && activeConv.merchantId === currentUser.uid && (
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOfferDecision(msg.id, 'accepted')}
+                                  className="px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Check className="w-3 h-3" /> Accepter
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOfferDecision(msg.id, 'rejected')}
+                                  className="px-2.5 py-1 rounded bg-red-600 text-white font-semibold inline-flex items-center gap-1"
+                                >
+                                  <X className="w-3 h-3" /> Refuser
+                                </button>
+                              </div>
+                            )}
+                            {msg.offerStatus === 'accepted' &&
+                              activeConv.clientId === currentUser.uid &&
+                              linkedProduct && (
+                                <button
+                                  type="button"
+                                  onClick={() => onAddNegotiatedToCart(linkedProduct, msg.offerPrice!)}
+                                  className="px-3 py-1.5 rounded bg-stone-900 text-white font-semibold"
+                                >
+                                  Ajouter au panier au prix négocié
+                                </button>
+                              )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <form onSubmit={handleSendMessage} className="p-4 border-t border-stone-200 dark:border-stone-800 space-y-3">
+                {showOfferBox && (
+                  <div className="p-3 rounded-lg bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      value={selectedOfferProdId || shopNegotiableProducts[0]?.id || ''}
+                      onChange={(e) => setSelectedOfferProdId(e.target.value)}
+                      className="px-2.5 py-1.5 rounded border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-950 text-xs"
+                    >
+                      {shopNegotiableProducts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({formatMoney(p.price, currency)})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      value={offerPriceInput}
+                      onChange={(e) => setOfferPriceInput(e.target.value)}
+                      placeholder="Votre prix proposé (FCFA)"
+                      className="px-2.5 py-1.5 rounded border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-950 text-xs font-mono"
+                    />
+                  </div>
+                )}
+
+                {imagePreview && (
+                  <div className="flex items-center gap-3 text-xs">
+                    <img src={imagePreview} alt="Aperçu" className="h-12 w-12 rounded object-cover" />
+                    <button type="button" onClick={() => setImagePreview('')} className="text-red-500 underline">
+                      Retirer la photo
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <label className="p-2.5 rounded-lg border border-stone-200 dark:border-stone-700 cursor-pointer hover:bg-stone-50 dark:hover:bg-stone-800">
+                    <ImagePlus className="w-4 h-4 text-stone-600 dark:text-stone-300" />
+                    <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+                  </label>
+                  <input
+                    value={messageText}
+                    onChange={(e) => setMessageText(e.target.value)}
+                    placeholder="Écrivez votre message..."
+                    className="flex-1 px-3.5 py-2.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sending}
+                    className="px-4 py-2.5 rounded-lg bg-[#0F766E] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Envoyer</span>
+                  </button>
+                </div>
+              </form>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
