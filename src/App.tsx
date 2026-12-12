@@ -73,7 +73,7 @@ export default function App() {
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [negotiateProd, setNegotiateProd] = useState<Product | null>(null);
 
-  const [backendAvailable, setBackendAvailable] = useState(true);
+  const [backendAvailable, setBackendAvailable] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const t = TRANSLATIONS[language];
 
