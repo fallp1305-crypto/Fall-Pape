@@ -12,6 +12,7 @@ import type {
 } from '../types';
 import { computeDistanceKm, formatMoney } from '../i18n';
 import { apiFetch, safeJson } from '../utils/api';
+import { syncOrderToFirestore } from '../firebase';
 
 export interface CartEntry {
   product: Product;
@@ -162,6 +163,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
       });
       const data = await safeJson<{ error?: string; orders: Order[]; loyaltyPoints: number }>(resp);
       if (!resp.ok) throw new Error(data.error || 'Commande refusée.');
+      await Promise.allSettled(data.orders.map((ord) => syncOrderToFirestore(ord)));
       setConfirmedOrders(data.orders);
       onOrdersCreated(data.orders, data.loyaltyPoints);
       onClearCart();

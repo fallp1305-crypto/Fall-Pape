@@ -23,7 +23,15 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { auth, persistProfileToFirestore, signOutFirebase, testFirestoreConnection } from './firebase';
+import {
+  auth,
+  markNotificationReadInFirestore,
+  persistProfileToFirestore,
+  signOutFirebase,
+  subscribeToPublicMarketplace,
+  subscribeToUserFirestoreData,
+  testFirestoreConnection,
+} from './firebase';
 import type {
   BusinessCategory,
   Conversation,
@@ -86,6 +94,14 @@ function readStoredJson<T>(key: string, fallback: T): T {
   }
 }
 
+function mergeById<T extends { id: string }>(base: T[], incoming: T[]): T[] {
+  if (incoming.length === 0) return base;
+  const map = new Map<string, T>();
+  base.forEach((item) => map.set(item.id, item));
+  incoming.forEach((item) => map.set(item.id, item));
+  return Array.from(map.values());
+}
+
 export default function App() {
   const initialPrefs = readStoredJson<{ darkMode?: boolean; language?: Language; currency?: Currency }>(PREFS_KEY, {});
   const initialSession = readStoredJson<{ token?: string; user?: UserProfile | null }>(SESSION_KEY, {});
@@ -131,6 +147,7 @@ export default function App() {
   const [merchantSignal, setMerchantSignal] = useState(0);
 
   const [backendAvailable, setBackendAvailable] = useState(false);
+  const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const utilityRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -226,14 +243,14 @@ export default function App() {
         showToast('Votre session a expiré, veuillez vous reconnecter.');
       }
       setCategories(data.categories || []);
-      setShops(data.shops || []);
-      setProducts(data.products || []);
-      setPromos(data.promos || []);
-      setReviews(data.reviews || []);
-      setOrders(data.orders || []);
+      setShops((prev) => mergeById(data.shops || [], prev.filter((s) => !(data.shops || []).some((ds: Shop) => ds.id === s.id))));
+      setProducts((prev) => mergeById(data.products || [], prev.filter((p) => !(data.products || []).some((dp: Product) => dp.id === p.id))));
+      setPromos((prev) => mergeById(data.promos || [], prev.filter((pr) => !(data.promos || []).some((dpr: PromoCode) => dpr.id === pr.id))));
+      setReviews((prev) => mergeById(data.reviews || [], prev.filter((r) => !(data.reviews || []).some((dr: Review) => dr.id === r.id))));
+      setOrders((prev) => mergeById(data.orders || [], prev.filter((o) => !(data.orders || []).some((dord: Order) => dord.id === o.id))));
       setConversations(data.conversations || []);
-      setNotifications(data.notifications || []);
-      setReturns(data.returns || []);
+      setNotifications((prev) => mergeById(data.notifications || [], prev.filter((n) => !(data.notifications || []).some((dn: NotificationItem) => dn.id === n.id))));
+      setReturns((prev) => mergeById(data.returns || [], prev.filter((r) => !(data.returns || []).some((dr: ReturnRequest) => dr.id === r.id))));
     } catch {
       setBackendAvailable(false);
       setCategories((prev) => (prev.length > 0 ? prev : STATIC_FALLBACK_CATEGORIES));
@@ -248,10 +265,38 @@ export default function App() {
     fetchMarketplace();
   }, [fetchMarketplace]);
 
+  // Real-time public Firestore database sync (shops, products, reviews, promos)
+  useEffect(() => {
+    const prevShopIds = new Set<string>();
+    const prevProdIds = new Set<string>();
+    const prevReviewIds = new Set<string>();
+    const prevPromoIds = new Set<string>();
+
+    const syncSlice = <T extends { id: string }>(
+      prev: T[],
+      incoming: T[],
+      trackedIds: Set<string>
+    ): T[] => {
+      const nextIds = new Set(incoming.map((item) => item.id));
+      const kept = prev.filter((item) => !trackedIds.has(item.id) || nextIds.has(item.id));
+      trackedIds.clear();
+      nextIds.forEach((id) => trackedIds.add(id));
+      return mergeById(kept, incoming);
+    };
+
+    return subscribeToPublicMarketplace({
+      onShops: (fsShops) => setShops((prev) => syncSlice(prev, fsShops, prevShopIds)),
+      onProducts: (fsProducts) => setProducts((prev) => syncSlice(prev, fsProducts, prevProdIds)),
+      onReviews: (fsReviews) => setReviews((prev) => syncSlice(prev, fsReviews, prevReviewIds)),
+      onPromos: (fsPromos) => setPromos((prev) => syncSlice(prev, fsPromos, prevPromoIds)),
+    });
+  }, []);
+
   // Listen to Firebase Auth state changes (Google Sign-In persistence)
   useEffect(() => {
     if (!auth) return;
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      setFirebaseUid(fbUser ? fbUser.uid : null);
       if (fbUser && !authToken) {
         const parts = (fbUser.displayName || '').trim().split(/\s+/);
         try {
@@ -284,6 +329,16 @@ export default function App() {
     });
     return unsub;
   }, [authToken, fetchMarketplace]);
+
+  // Real-time user-scoped Firestore sync (orders, notifications, returns)
+  useEffect(() => {
+    if (!firebaseUid) return;
+    return subscribeToUserFirestoreData(firebaseUid, {
+      onOrders: (fsOrders) => setOrders((prev) => mergeById(prev, fsOrders)),
+      onNotifications: (fsNotifs) => setNotifications((prev) => mergeById(prev, fsNotifs)),
+      onReturns: (fsReturns) => setReturns((prev) => mergeById(prev, fsReturns)),
+    });
+  }, [firebaseUid]);
 
   // Real-time WebSocket connection
   useEffect(() => {
@@ -455,9 +510,20 @@ export default function App() {
                 onClick={() => navigateFeed('all', null)}
                 className="inline-flex items-center gap-2 font-display text-base sm:text-lg font-extrabold tracking-tight text-[#0F0F0F] dark:text-[#F1F1F1] whitespace-nowrap shrink-0"
               >
-                <span className="inline-flex items-center justify-center w-7 h-5 rounded-md bg-[#FF0000] text-white shrink-0">
-                  <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 fill-current" aria-hidden="true">
-                    <polygon points="5,3.5 12.5,8 5,12.5" />
+                <span className="inline-flex items-center justify-center w-8 h-7 rounded-lg bg-[#FF0000] text-white shadow-xs shrink-0">
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 8h12l1.2 11a1.5 1.5 0 0 1-1.5 1.7H6.3a1.5 1.5 0 0 1-1.5-1.7L6 8Z" />
+                    <path d="M9 8V6.5a3 3 0 0 1 6 0V8" />
+                    <path d="M13.8 12.2a2.5 2.5 0 1 0 0 3.6" />
                   </svg>
                 </span>
                 <span>COM.COMMERCE</span>
@@ -559,6 +625,7 @@ export default function App() {
                                     method: 'PATCH',
                                     headers: { Authorization: `Bearer ${authToken}` },
                                   });
+                                  await markNotificationReadInFirestore(n.id);
                                   setNotifications((prev) =>
                                     prev.map((item) => (item.id === n.id ? { ...item, read: true } : item))
                                   );

@@ -3,6 +3,7 @@ import { Award, Check, FileText, ImagePlus, Printer, RotateCcw, User, X } from '
 import type { Currency, Order, OrderStatus, ReturnRequest, UserProfile } from '../types';
 import { formatMoney } from '../i18n';
 import { apiFetch, safeJson } from '../utils/api';
+import { persistProfileToFirestore, syncReturnToFirestore } from '../firebase';
 
 interface OrdersAndProfileViewProps {
   currentUser: UserProfile | null;
@@ -113,6 +114,7 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
       });
       const data = await safeJson<{ user: UserProfile }>(resp);
       if (resp.ok) {
+        await persistProfileToFirestore(data.user);
         onUserUpdated(data.user);
         setSavedMsg('Profil mis à jour.');
       }
@@ -134,6 +136,10 @@ export const OrdersAndProfileView: React.FC<OrdersAndProfileViewProps> = ({
         body: JSON.stringify({ orderId: returnOrder.id, reason: returnReason }),
       });
       if (resp.ok) {
+        const data = await safeJson<{ returnRequest?: import('../types').ReturnRequest }>(resp).catch(
+          () => ({} as { returnRequest?: import('../types').ReturnRequest })
+        );
+        if (data.returnRequest) await syncReturnToFirestore(data.returnRequest);
         setReturnOrder(null);
         setReturnReason('');
         onRefreshMarketplace();

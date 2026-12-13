@@ -29,6 +29,7 @@ import {
 } from '../types';
 import { computeDistanceKm, formatMoney, TRANSLATIONS } from '../i18n';
 import { apiFetch, safeJson } from '../utils/api';
+import { syncReportToFirestore, syncReviewToFirestore } from '../firebase';
 import { MediaFallback } from './MediaFallback';
 
 interface MarketplaceViewProps {
@@ -276,6 +277,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       });
       const data = await safeJson<{ error?: string; review: Review }>(resp);
       if (!resp.ok) throw new Error(data.error || 'Erreur');
+      await syncReviewToFirestore(data.review);
       onReviewAdded(data.review);
       setReviewComment('');
       setReviewStatus('Merci, votre avis a été publié.');
@@ -291,7 +293,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       return;
     }
     try {
-      await apiFetch('/api/reports', {
+      const resp = await apiFetch('/api/reports', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -304,6 +306,12 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           reason: reportReason,
         }),
       });
+      if (resp.ok) {
+        const data = await safeJson<{ report?: import('../types').ReportItem }>(resp).catch(
+          () => ({} as { report?: import('../types').ReportItem })
+        );
+        if (data.report) await syncReportToFirestore(data.report);
+      }
       onNotify?.('Signalement transmis à la modération.');
     } catch {
       // Ignore network error

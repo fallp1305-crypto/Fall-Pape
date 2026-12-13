@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Check, Edit3, ImagePlus, Megaphone, Package, Plus, Store, Trash2, X } from 'lucide-react';
+import { BarChart3, Check, Edit3, ImagePlus, Megaphone, Package, Store, Trash2, X } from 'lucide-react';
 import {
   type BusinessCategory,
   type Currency,
@@ -13,6 +13,15 @@ import {
 } from '../types';
 import { formatMoney } from '../i18n';
 import { apiFetch, safeJson } from '../utils/api';
+import {
+  auth,
+  deleteProductFromFirestore,
+  syncOrderStatusInFirestore,
+  syncProductToFirestore,
+  syncPromoToFirestore,
+  syncReturnStatusInFirestore,
+  syncShopToFirestore,
+} from '../firebase';
 import { MediaFallback } from './MediaFallback';
 
 interface MerchantWorkspaceProps {
@@ -220,7 +229,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
           salesMode,
         }),
       });
-      const data = await safeJson<{ error?: string }>(resp);
+      const data = await safeJson<{ error?: string; shop?: Shop }>(resp);
       if (!resp.ok) {
         if (resp.status === 401) {
           showFeedback('Votre session a expiré. Veuillez vous reconnecter.', 'error', true);
@@ -228,6 +237,9 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
         }
         showFeedback(data.error || 'Erreur lors de la sauvegarde.', 'error');
         return;
+      }
+      if (data.shop) {
+        await syncShopToFirestore(data.shop);
       }
       showFeedback('Boutique enregistrée avec succès.', 'success');
       setActiveTab('products');
@@ -300,6 +312,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
         }
         targetShop = autoShopData.shop;
         createdShopNow = true;
+        await syncShopToFirestore(targetShop);
       }
 
       const endpoint = editingProductId ? `/api/products/${editingProductId}` : '/api/products';
@@ -326,8 +339,45 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
           isDealOfDay: prodDeal,
         }),
       });
-      const data = await safeJson<{ error?: string }>(resp);
+      const data = await safeJson<{ error?: string; product?: Product }>(resp);
       if (!resp.ok) {
+        if (resp.status === 404 && auth?.currentUser?.uid === targetShop.ownerId) {
+          const fallbackProduct: Product = {
+            id: editingProductId || `prod_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+            shopId: targetShop.id,
+            ownerId: targetShop.ownerId,
+            name: trimmedName,
+            description: prodDesc.trim(),
+            category: targetShop.category,
+            price: priceNum,
+            promoPrice: promoNum > 0 ? promoNum : undefined,
+            wholesalePrice: wholesaleNum > 0 ? wholesaleNum : undefined,
+            wholesaleMinQty: Math.max(1, Math.floor(wholesaleMinNum)),
+            currency,
+            stock: Math.max(0, Math.floor(stockNum)),
+            imageUrl: prodImage.trim() || './src/assets/images/product_featured_bundle_1797006196556.jpg',
+            videoUrl: prodVideo.trim(),
+            negotiable: prodNegotiable,
+            isDealOfDay: prodDeal,
+            salesCount: 0,
+            rating: 5,
+            reviewCount: 0,
+            status: 'active',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          const ok = await syncProductToFirestore(fallbackProduct, targetShop);
+          if (ok) {
+            const wasEditing = Boolean(editingProductId);
+            resetProductForm();
+            showFeedback(
+              wasEditing ? 'Produit modifié dans Firebase.' : 'Produit publié dans Firebase.',
+              'success'
+            );
+            await onRefreshMarketplace();
+            return;
+          }
+        }
         if (createdShopNow) await onRefreshMarketplace();
         if (resp.status === 401) {
           showFeedback('Votre session a expiré. Veuillez vous reconnecter.', 'error', true);
@@ -337,6 +387,9 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
         return;
       }
 
+      if (data.product) {
+        await syncProductToFirestore(data.product, targetShop);
+      }
       const wasEditing = Boolean(editingProductId);
       resetProductForm();
       showFeedback(
@@ -361,6 +414,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
         method: 'DELETE',
         headers: { Authorization: `Bearer ${authToken}` },
       });
+      await deleteProductFromFirestore(id);
       onRefreshMarketplace();
     } catch {
       setFeedback('Impossible de supprimer ce produit.');
@@ -369,7 +423,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
 
   const handleOrderStatus = async (orderId: string, status: OrderStatus) => {
     try {
-      await apiFetch(`/api/orders/${orderId}/status`, {
+      const resp = await apiFetch(`/api/orders/${orderId}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -377,6 +431,13 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
         },
         body: JSON.stringify({ status }),
       });
+      const data = await safeJson<{ order?: Order }>(resp).catch(() => ({} as { order?: Order }));
+      if (resp.ok) {
+        await syncOrderStatusInFirestore(orderId, {
+          status,
+          paymentStatus: data.order?.paymentStatus,
+        });
+      }
       onRefreshMarketplace();
     } catch {
       setFeedback('Mise à jour de commande impossible.');
@@ -386,7 +447,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
   const handleToggleSponsored = async () => {
     if (!activeShop) return;
     try {
-      await apiFetch(`/api/shops/${activeShop.id}`, {
+      const resp = await apiFetch(`/api/shops/${activeShop.id}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -394,6 +455,10 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
         },
         body: JSON.stringify({ isSponsored: !activeShop.isSponsored }),
       });
+      const data = await safeJson<{ shop?: Shop }>(resp).catch(() => ({} as { shop?: Shop }));
+      if (resp.ok && data.shop) {
+        await syncShopToFirestore(data.shop);
+      }
       onRefreshMarketplace();
     } catch {
       setFeedback('Impossible de modifier la campagne.');
@@ -416,6 +481,8 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
         }),
       });
       if (resp.ok) {
+        const data = await safeJson<{ promo?: PromoCode }>(resp).catch(() => ({} as { promo?: PromoCode }));
+        if (data.promo) await syncPromoToFirestore(data.promo);
         setPromoCode('');
         setFeedback('Code promotionnel activé.');
         onRefreshMarketplace();
@@ -427,7 +494,7 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
 
   const handleReturnDecision = async (retId: string, status: 'approved' | 'refunded' | 'rejected') => {
     try {
-      await apiFetch(`/api/returns/${retId}`, {
+      const resp = await apiFetch(`/api/returns/${retId}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -435,6 +502,9 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
         },
         body: JSON.stringify({ status }),
       });
+      if (resp.ok) {
+        await syncReturnStatusInFirestore(retId, status);
+      }
       onRefreshMarketplace();
     } catch {
       setFeedback('Action impossible.');
@@ -557,11 +627,6 @@ export const MerchantWorkspace: React.FC<MerchantWorkspaceProps> = ({
             onSubmit={handleSaveProduct}
             className="lg:col-span-5 bg-white dark:bg-[#141921] border border-stone-200 dark:border-stone-800 rounded-2xl p-5 sm:p-6 space-y-4"
           >
-            <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
-              <Plus className="w-4 h-4 text-[#0F766E]" />
-              <span>{editingProductId ? 'Modifier le produit' : 'Ajouter un nouveau produit'}</span>
-            </h3>
-
             <div>
               <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
                 Nom du produit *

@@ -3,6 +3,7 @@ import { CheckCircle2, MapPin, Navigation, PackageCheck, Phone, Store, Truck } f
 import type { Currency, Order, UserProfile } from '../types';
 import { formatMoney } from '../i18n';
 import { apiFetch, safeJson } from '../utils/api';
+import { syncOrderStatusInFirestore } from '../firebase';
 
 interface DriverWorkspaceProps {
   currentUser: UserProfile | null;
@@ -81,11 +82,15 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
         },
         body: JSON.stringify({ status: 'in_transit' }),
       });
-      const data = await safeJson<{ error?: string }>(resp);
+      const data = await safeJson<{ error?: string; order?: Order }>(resp);
       if (!resp.ok) {
         setFeedback(data.error || 'Action refusée.');
         return;
       }
+      await syncOrderStatusInFirestore(orderId, {
+        status: 'in_transit',
+        driverId: currentUser.uid,
+      });
       setFeedback('Course acceptée. Récupérez le colis en boutique.');
       onRefreshMarketplace();
     } catch (err) {
@@ -108,11 +113,16 @@ export const DriverWorkspace: React.FC<DriverWorkspaceProps> = ({
           deliveryCode: enteredPin || order.deliveryCode,
         }),
       });
-      const data = await safeJson<{ error?: string }>(resp);
+      const data = await safeJson<{ error?: string; order?: Order }>(resp);
       if (!resp.ok) {
         setFeedback(data.error || 'Code de confirmation invalide.');
         return;
       }
+      await syncOrderStatusInFirestore(order.id, {
+        status: 'delivered',
+        paymentStatus: 'paid',
+        driverId: currentUser.uid,
+      });
       setFeedback(`Livraison ${order.invoiceNumber} confirmée !`);
       onRefreshMarketplace();
     } catch (err) {

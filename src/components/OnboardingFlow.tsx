@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, Eye, EyeOff, ImagePlus, MapPin, ShieldCheck, Store, Truck, User } from 'lucide-react';
 import { BUSINESS_CATEGORIES, type Language, type Product, type Shop, type UserProfile, type UserRole } from '../types';
-import { persistProfileToFirestore, signInWithGoogle } from '../firebase';
+import { persistProfileToFirestore, signInWithGoogle, syncProductToFirestore, syncShopToFirestore } from '../firebase';
 import { apiFetch, safeJson } from '../utils/api';
 
 interface OnboardingFlowProps {
@@ -274,6 +274,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         });
         const shopData = await parseApiJson(shopResp);
         if (!shopResp.ok) throw new Error(shopData.error || 'Création de boutique échouée.');
+        await syncShopToFirestore(shopData.shop);
 
         let createdProd: Product | undefined;
         if (prodName.trim()) {
@@ -297,7 +298,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             }),
           });
           const prodData = await parseApiJson(prodResp);
-          if (prodResp.ok) createdProd = prodData.product;
+          if (prodResp.ok) {
+            createdProd = prodData.product;
+            if (createdProd) await syncProductToFirestore(createdProd, shopData.shop);
+          }
         }
         onShopAndProductCreated(shopData.shop, createdProd);
       }
